@@ -44,6 +44,9 @@ class NIPOApp {
     }
 
     setupHistoryControls() {
+        // Load saved metric selections
+        this.loadMetricSelections();
+
         // View toggle (chart/table)
         const viewButtons = document.querySelectorAll('.view-btn');
         viewButtons.forEach(btn => {
@@ -57,9 +60,34 @@ class NIPOApp {
         const metricCheckboxes = document.querySelectorAll('.metric-check');
         metricCheckboxes.forEach(cb => {
             cb.addEventListener('change', () => {
+                this.saveMetricSelections();
                 this.renderHistoryChart();
             });
         });
+    }
+
+    loadMetricSelections() {
+        const saved = localStorage.getItem('nipo-metrics');
+        if (saved) {
+            try {
+                const metrics = JSON.parse(saved);
+                document.querySelectorAll('.metric-check').forEach(cb => {
+                    if (metrics.hasOwnProperty(cb.value)) {
+                        cb.checked = metrics[cb.value];
+                    }
+                });
+            } catch (e) {
+                console.error('Failed to load metric selections:', e);
+            }
+        }
+    }
+
+    saveMetricSelections() {
+        const metrics = {};
+        document.querySelectorAll('.metric-check').forEach(cb => {
+            metrics[cb.value] = cb.checked;
+        });
+        localStorage.setItem('nipo-metrics', JSON.stringify(metrics));
     }
 
     setHistoryView(view) {
