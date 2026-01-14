@@ -1,267 +1,721 @@
-// Main application
-class NIPOApp {
-    constructor() {
-        this.historyData = [];
-        this.chart = new HistoryChart('history-canvas');
-        this.refreshTimer = null;
-        
-        this.init();
+// NIPO - Nordpool Impromat Optimization UI
+// Full JavaScript logic extracted from ESP32 embedded HTML
+
+const deviceTabMeta = document.getElementById('device-tab-meta');
+const historyTabMeta = document.getElementById('history-tab-meta');
+const DEVICE_TAB_INDEX = deviceTabMeta ? parseInt(deviceTabMeta.dataset.deviceIndex || '-1', 10) : -1;
+const HISTORY_TAB_INDEX = historyTabMeta ? parseInt(historyTabMeta.dataset.historyIndex || '-1', 10) : -1;
+const DEVICE_POLL_INTERVAL = 60000; // 60 s
+const HISTORY_FETCH_LIMIT = 200;
+const HISTORY_STATUS_KEYS = ['pwr','tep2','tep4','tep8','st1','st2','st3','st4','st5'];
+const HISTORY_TEMP_KEYS = ['tep1','tep5','tep6','tep7','tep9'];
+const HISTORY_LABELS = {
+    pwr: 'Tehokuorma',
+    tep1: 'Lämmönvaihdin',
+    tep2: 'Lähtevä vesi',
+    tep4: 'Saapuva vesi',
+    tep5: 'ETS-E',
+    tep6: 'ETS-F',
+    tep7: 'ETS-G',
+    tep8: 'Ulkotila',
+    tep9: 'Lämpökäyrä',
+    st1: 'Käyntitila (st1)',
+    st2: 'Tehotaso (st2)',
+    st3: 'Käyttövesi (st3)',
+    st4: 'Yö-/hiljainen (st4)',
+    st5: 'Säästötila (st5)'
+};
+let devicePollTimer = null;
+let historyLoaded = false;
+let historyLoading = false;
+let historyEntries = [];
+const METRIC_COLORS = {
+    tep2: '#ef4444',
+    tep4: '#3b82f6',
+    tep1: '#8b5cf6',
+    tep8: '#06b6d4',
+    tep5: '#10b981',
+    tep6: '#f59e0b',
+    tep7: '#ec4899',
+    tep9: '#14b8a6',
+    pwr: '#eab308'
+};
+const METRIC_UNITS = {
+    pwr: '%'
+};
+
+window.addEventListener('storage', (event) => {
+    if (event.key === 'nipo-refresh-chart' && event.newValue) {
+        location.reload();
     }
+});
 
-    init() {
-        this.setupTabs();
-        this.setupHistoryControls();
-        this.setupSettings();
-        this.loadInitialData();
-        this.startAutoRefresh();
+function switchTab(tabIndex) {
+    const contents = document.querySelectorAll('.tab-content');
+    contents.forEach(content => content.classList.remove('active'));
+    const buttons = document.querySelectorAll('.tab-button');
+    buttons.forEach(button => button.classList.remove('active'));
+    document.getElementById('day-' + tabIndex).classList.add('active');
+    buttons[tabIndex].classList.add('active');
+    handleDeviceTabVisibility(tabIndex);
+    handleHistoryTabVisibility(tabIndex);
+}
+
+async function runNow() {
+    if (confirm('Aja optimointi nyt?')) {
+        const response = await fetch(`${API_BASE}/api/run`, { method: 'POST' });
+        const data = await response.json();
+        alert(data.message || 'Job started');
+        setTimeout(() => location.reload(), 2000);
     }
+}
 
-    setupTabs() {
-        const tabButtons = document.querySelectorAll('.tab-button');
-        tabButtons.forEach(button => {
-            button.addEventListener('click', () => {
-                const tabName = button.dataset.tab;
-                this.switchTab(tabName);
-            });
-        });
+function handleDeviceTabVisibility(tabIndex) {
+    if (DEVICE_TAB_INDEX === -1) return;
+    if (tabIndex === DEVICE_TAB_INDEX) startDevicePolling(); else stopDevicePolling();
+}
+
+function handleHistoryTabVisibility(tabIndex) {
+    if (HISTORY_TAB_INDEX === -1) return;
+    if (tabIndex === HISTORY_TAB_INDEX && !historyLoaded && !historyLoading) reloadTelemetryHistory();
+}
+
+function startDevicePolling() {
+    if (devicePollTimer !== null) return;
+    fetchDeviceTelemetry();
+    devicePollTimer = setInterval(fetchDeviceTelemetry, DEVICE_POLL_INTERVAL);
+}
+
+function stopDevicePolling() {
+    if (devicePollTimer !== null) {
+        clearInterval(devicePollTimer);
+        devicePollTimer = null;
     }
+}
 
-    switchTab(tabName) {
-        // Update buttons
-        document.querySelectorAll('.tab-button').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.tab === tabName);
-        });
-
-        // Update content
-        document.querySelectorAll('.tab-content').forEach(content => {
-            content.classList.toggle('active', content.id === `tab-${tabName}`);
-        });
-
-        // Load tab-specific data
-        if (tabName === 'history' && !this.historyData.length) {
-            this.loadHistory();
-        }
+async function fetchDeviceTelemetry() {
+    try {
+        const response = await fetch(`${API_BASE}/api/device-telemetry`);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        applyDeviceTelemetry(data);
+    } catch (error) {
+        updateDeviceSummary('Laitteen päivitys epäonnistui');
     }
+}
 
-    setupHistoryControls() {
-        // Load saved metric selections
-        this.loadMetricSelections();
+function updateDeviceSummary(text) {
+    const summary = document.getElementById('device-summary');
+    if (summary && text) summary.textContent = text;
+}
 
-        // View toggle (chart/table)
-        const viewButtons = document.querySelectorAll('.view-btn');
-        viewButtons.forEach(btn => {
-            btn.addEventListener('click', () => {
-                const view = btn.dataset.view;
-                this.setHistoryView(view);
-            });
-        });
+function setDeviceField(key, entry) {
+    const el = document.querySelector('[data-device-field="' + key + '"]');
+    if (!el) return;
+    const value = entry && entry.display ? entry.display : '--';
+    el.innerHTML = value;
+}
 
-        // Metric checkboxes
-        const metricCheckboxes = document.querySelectorAll('.metric-check');
-        metricCheckboxes.forEach(cb => {
-            cb.addEventListener('change', () => {
-                this.saveMetricSelections();
-                this.renderHistoryChart();
-            });
-        });
-    }
+function setTempField(key, entry) {
+    const el = document.querySelector('[data-temp-field="' + key + '"]');
+    if (!el) return;
+    const value = entry && entry.display ? entry.display : '--';
+    el.innerHTML = value;
+}
 
-    loadMetricSelections() {
-        const saved = localStorage.getItem('nipo-metrics');
-        if (saved) {
-            try {
-                const metrics = JSON.parse(saved);
-                document.querySelectorAll('.metric-check').forEach(cb => {
-                    if (metrics.hasOwnProperty(cb.value)) {
-                        cb.checked = metrics[cb.value];
-                    }
-                });
-            } catch (e) {
-                console.error('Failed to load metric selections:', e);
-            }
-        }
-    }
-
-    saveMetricSelections() {
-        const metrics = {};
-        document.querySelectorAll('.metric-check').forEach(cb => {
-            metrics[cb.value] = cb.checked;
-        });
-        localStorage.setItem('nipo-metrics', JSON.stringify(metrics));
-    }
-
-    setHistoryView(view) {
-        document.querySelectorAll('.view-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.view === view);
-        });
-
-        document.querySelectorAll('.history-view').forEach(viewEl => {
-            const isChartView = viewEl.id === 'history-chart-view';
-            const isTableView = viewEl.id === 'history-table-view';
-            
-            if ((view === 'chart' && isChartView) || (view === 'table' && isTableView)) {
-                viewEl.classList.add('active');
-            } else {
-                viewEl.classList.remove('active');
-            }
-        });
-
-        if (view === 'chart') {
-            this.renderHistoryChart();
+function updateStatusCardUI(fieldKey, rawValue, description) {
+    const card = document.querySelector('.device-status-card[data-status-field="' + fieldKey + '"]');
+    if (!card) return;
+    const current = card.querySelector('.current-value');
+    if (current) current.textContent = description || '--';
+    const trimmed = (rawValue || '').toString().trim();
+    let matched = false;
+    card.querySelectorAll('.status-option[data-status-code]').forEach(option => {
+        const code = option.dataset.statusCode || '';
+        const isActive = trimmed && code === trimmed;
+        option.classList.toggle('active', !!isActive);
+        if (isActive) matched = true;
+    });
+    const unavailable = card.querySelector('.status-option.unavailable');
+    if (unavailable) unavailable.style.display = trimmed ? 'none' : 'flex';
+    const unknown = card.querySelector('.status-option.unknown');
+    if (unknown) {
+        if (trimmed && !matched) {
+            const codeSpan = unknown.querySelector('.code');
+            if (codeSpan) codeSpan.textContent = trimmed;
+            unknown.style.display = 'flex';
         } else {
-            this.renderHistoryTable();
-        }
-    }
-
-    setupSettings() {
-        const form = document.getElementById('settings-form');
-        const workerUrlInput = document.getElementById('worker-url');
-        const historyLimitInput = document.getElementById('history-limit');
-
-        // Load current settings
-        workerUrlInput.value = CONFIG.WORKER_URL;
-        historyLimitInput.value = CONFIG.HISTORY_LIMIT;
-
-        form.addEventListener('submit', (e) => {
-            e.preventDefault();
-            CONFIG.WORKER_URL = workerUrlInput.value;
-            CONFIG.HISTORY_LIMIT = parseInt(historyLimitInput.value);
-            saveConfig();
-            
-            // Reinitialize API
-            window.api = new API(CONFIG.WORKER_URL);
-            
-            alert('Asetukset tallennettu!');
-        });
-    }
-
-    async loadInitialData() {
-        try {
-            await this.loadStatus();
-            this.updateConnectionStatus(true);
-        } catch (error) {
-            console.error('Failed to load initial data:', error);
-            this.updateConnectionStatus(false);
-        }
-    }
-
-    async loadStatus() {
-        // For now, we'll get latest telemetry entry as status
-        try {
-            const data = await api.getTelemetry(1);
-            if (data.entries && data.entries.length) {
-                this.updateStatus(data.entries[0]);
-            }
-        } catch (error) {
-            console.error('Failed to load status:', error);
-        }
-    }
-
-    async loadHistory() {
-        const statusEl = document.getElementById('history-status');
-        statusEl.textContent = 'Ladataan historiaa...';
-
-        try {
-            const data = await api.getTelemetry(CONFIG.HISTORY_LIMIT);
-            this.historyData = data.entries || [];
-            
-            const source = '☁️ Cloudflare';
-            if (this.historyData.length) {
-                statusEl.textContent = `${this.historyData.length} merkintää • ${source}`;
-                this.renderHistoryChart();
-            } else {
-                statusEl.textContent = `Ei dataa saatavilla • ${source}`;
-            }
-        } catch (error) {
-            console.error('Failed to load history:', error);
-            statusEl.textContent = 'Virhe historiaa ladattaessa: ' + error.message;
-        }
-    }
-
-    updateStatus(entry) {
-        const fields = {
-            'status-pwr': entry.pwr || entry.status?.pwr,
-            'status-tep2': entry.tep2 || entry.status?.tep2,
-            'status-tep4': entry.tep4 || entry.status?.tep4,
-            'status-tep8': entry.tep8 || entry.status?.tep8
-        };
-
-        Object.entries(fields).forEach(([id, value]) => {
-            const el = document.getElementById(id);
-            if (el) {
-                if (value !== null && value !== undefined) {
-                    const unit = id === 'status-pwr' ? '%' : '°C';
-                    el.textContent = `${parseFloat(value).toFixed(1)} ${unit}`;
-                } else {
-                    el.textContent = '-';
-                }
-            }
-        });
-    }
-
-    updateConnectionStatus(connected) {
-        const statusEl = document.getElementById('connection-status');
-        if (connected) {
-            statusEl.textContent = '● Connected';
-            statusEl.classList.add('connected');
-        } else {
-            statusEl.textContent = '○ Disconnected';
-            statusEl.classList.remove('connected');
-        }
-    }
-
-    renderHistoryChart() {
-        const selectedMetrics = Array.from(document.querySelectorAll('.metric-check:checked'))
-            .map(cb => cb.value);
-
-        // Reverse data for chronological order
-        const chronologicalData = [...this.historyData].reverse();
-        
-        this.chart.render(chronologicalData, selectedMetrics);
-    }
-
-    renderHistoryTable() {
-        const tbody = document.getElementById('history-tbody');
-        if (!tbody) return;
-
-        tbody.innerHTML = this.historyData.slice(0, 50).map(entry => {
-            const timestamp = entry.timestamp || entry.ts;
-            const date = new Date(timestamp * 1000);
-            const timeStr = date.toLocaleString('fi-FI');
-
-            return `
-                <tr>
-                    <td>${timeStr}</td>
-                    <td>${this.formatValue(entry.tep1)}</td>
-                    <td>${this.formatValue(entry.tep2)}</td>
-                    <td>${this.formatValue(entry.tep4)}</td>
-                    <td>${this.formatValue(entry.tep8)}</td>
-                    <td>${this.formatValue(entry.pwr, '%')}</td>
-                </tr>
-            `;
-        }).join('');
-    }
-
-    formatValue(value, unit = '°C') {
-        if (value === null || value === undefined) return '-';
-        return `${parseFloat(value).toFixed(1)} ${unit}`;
-    }
-
-    startAutoRefresh() {
-        this.refreshTimer = setInterval(() => {
-            this.loadStatus();
-        }, CONFIG.REFRESH_INTERVAL);
-    }
-
-    stopAutoRefresh() {
-        if (this.refreshTimer) {
-            clearInterval(this.refreshTimer);
-            this.refreshTimer = null;
+            unknown.style.display = 'none';
         }
     }
 }
 
-// Start app when DOM is ready
-document.addEventListener('DOMContentLoaded', () => {
-    window.app = new NIPOApp();
+function applyDeviceTelemetry(data) {
+    if (!data) return;
+    if (!data.deviceConfigured) {
+        updateDeviceSummary('Laite ei ole määritetty');
+        stopDevicePolling();
+        return;
+    }
+    if (data.status) {
+        if (data.status.available) {
+            const fields = data.status.fields || {};
+            setDeviceField('pwr', fields.pwr);
+            setDeviceField('tep2', fields.tep2);
+            setDeviceField('tep4', fields.tep4);
+            setDeviceField('tep8', fields.tep8);
+            setDeviceField('statusBits', fields.statusBits);
+            const codes = data.status.codes || {};
+            const descriptions = data.status.descriptions || {};
+            updateStatusCardUI('st1', codes.st1, descriptions.st1);
+            updateStatusCardUI('st2', codes.st2, descriptions.st2);
+            updateStatusCardUI('st3', codes.st3, descriptions.st3);
+            updateStatusCardUI('st4', codes.st4, descriptions.st4);
+            updateStatusCardUI('st5', codes.st5, descriptions.st5);
+            const timestamp = data.fetchedAt ? new Date(data.fetchedAt * 1000) : new Date();
+            updateDeviceSummary('Päivitetty ' + timestamp.toLocaleTimeString('fi-FI', { hour12: false }) + ' – tiedot haettu suoraan lämpöpumpulta.');
+        } else if (data.status.error) {
+            updateDeviceSummary(data.status.error);
+        }
+    }
+    if (data.temperatures && data.temperatures.available) {
+        const temps = data.temperatures.fields || {};
+        ['tep1','tep5','tep6','tep7','tep9'].forEach(key => setTempField(key, temps[key]));
+    }
+}
+
+let historyDataSource = 'unknown';
+
+async function reloadTelemetryHistory() {
+    if (HISTORY_TAB_INDEX === -1) return;
+    if (historyLoading) return;
+    const statusEl = document.getElementById('history-status');
+    const tableBody = document.getElementById('history-table-body');
+    if (!statusEl || !tableBody) return;
+    historyLoading = true;
+    statusEl.textContent = 'Ladataan historiaa...';
+    statusEl.classList.remove('error');
+    tableBody.innerHTML = '';
+    try {
+        try {
+            const cloudflareUrl = 'https://telemetri-api.juhku1.workers.dev/telemetry?limit=' + HISTORY_FETCH_LIMIT;
+            const cloudflareResponse = await fetch(cloudflareUrl, { signal: AbortSignal.timeout(3000) });
+            if (cloudflareResponse.ok) {
+                const payload = await cloudflareResponse.json();
+                historyEntries = Array.isArray(payload.entries) ? payload.entries : [];
+                historyDataSource = 'cloudflare';
+                renderTelemetryHistory(payload);
+                historyLoaded = true;
+                return;
+            }
+        } catch (cloudflareError) {
+            console.log('Cloudflare not available, falling back to local:', cloudflareError.message);
+        }
+        const localUrl = `${API_BASE}/api/telemetry?limit=` + HISTORY_FETCH_LIMIT;
+        const localResponse = await fetch(localUrl);
+        if (!localResponse.ok) throw new Error('HTTP ' + localResponse.status);
+        const payload = await localResponse.json();
+        historyEntries = Array.isArray(payload.entries) ? payload.entries : [];
+        historyDataSource = 'local';
+        renderTelemetryHistory(payload);
+        historyLoaded = true;
+    } catch (error) {
+        statusEl.textContent = 'Historiaa ei saatu ladattua: ' + (error && error.message ? error.message : 'tuntematon virhe');
+        statusEl.classList.add('error');
+    } finally {
+        historyLoading = false;
+    }
+}
+
+function toggleHistorySource() {
+    reloadTelemetryHistory();
+}
+
+function renderTelemetryHistory(payload) {
+    const statusEl = document.getElementById('history-status');
+    if (!statusEl) return;
+    const entries = Array.isArray(payload && payload.entries) ? payload.entries : [];
+    const total = payload && payload.meta && typeof payload.meta.total === 'number' ? payload.meta.total : entries.length;
+    const source = historyDataSource === 'cloudflare' ? '☁️ Cloudflare' : '📱 ESP32';
+    if (!entries.length) {
+        statusEl.textContent = `Ei telemetry-historiaa saatavilla (${source})`;
+        statusEl.classList.remove('error');
+        clearHistoryViews();
+        return;
+    }
+    const statusEntriesCount = entries.filter(hasStatusFields).length;
+    if (statusEntriesCount === 0) {
+        statusEl.textContent = `Lämpötiladataa ${entries.length} (statusmerkintöjä ei löytynyt) • ${source}`;
+    } else {
+        statusEl.textContent = `Statusmerkintöjä ${statusEntriesCount} / ${total} lokiriviä • ${source}`;
+    }
+    statusEl.classList.remove('error');
+    renderHistoryChart(entries.slice().reverse());
+    updateMetricVisibility(entries);
+}
+
+function clearHistoryViews() {
+    const tableBody = document.getElementById('history-table-body');
+    if (tableBody) tableBody.innerHTML = '';
+    const canvas = document.getElementById('history-chart-canvas');
+    if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    const empty = document.getElementById('history-chart-empty');
+    if (empty) empty.style.display = 'block';
+    const summary = document.getElementById('history-chart-summary');
+    if (summary) summary.textContent = '';
+}
+
+function renderHistoryTable(entries) {
+    const body = document.getElementById('history-table-body');
+    if (!body) return;
+    body.innerHTML = '';
+    const statusEntries = entries.filter(hasStatusFields);
+    if (!statusEntries.length) {
+        const empty = document.createElement('div');
+        empty.className = 'history-detail-empty';
+        empty.textContent = 'Ei statusmerkintöjä tällä aikavälillä. Tarkastele lämpötiloja graafinäkymässä.';
+        body.appendChild(empty);
+        return;
+    }
+    statusEntries.forEach(entry => {
+        const node = buildHistoryTableEntry(entry);
+        if (node) body.appendChild(node);
+    });
+}
+
+function buildHistoryTableEntry(entry) {
+    if (!entry) return null;
+    const container = document.createElement('div');
+    container.className = 'history-table-entry';
+    const row = document.createElement('div');
+    row.className = 'history-table-row';
+    row.innerHTML = `
+        <span>${formatHistoryTimestamp(entry.ts)}</span>
+        <span>${formatHistoryValue(entry.reason || '--')}</span>
+        <span>${describeHistoryScope(entry)}</span>
+        <span>${entry.mode === 'detailed' ? 'Tarkka' : 'Yleinen'}</span>
+        <span>${formatHistorySummary(entry)}</span>
+        <span class="history-row-arrow">&#9662;</span>
+    `;
+    row.addEventListener('click', () => toggleHistoryDetails(container));
+    row.addEventListener('keypress', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggleHistoryDetails(container);
+        }
+    });
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    const detail = document.createElement('div');
+    detail.className = 'history-detail';
+    const detailGrid = document.createElement('div');
+    detailGrid.className = 'history-detail-grid';
+    const statusFields = HISTORY_STATUS_KEYS
+        .map(key => ({ key, value: resolveStatusField(entry, key) }))
+        .filter(field => field.value !== undefined && field.value !== null && field.value !== '');
+    if (statusFields.length) {
+        statusFields.forEach(field => detailGrid.appendChild(createHistoryField(labelForKey(field.key), field.value)));
+        detail.appendChild(detailGrid);
+    } else {
+        const empty = document.createElement('div');
+        empty.className = 'history-detail-empty';
+        empty.textContent = 'Ei statuskenttiä tässä merkinnässä.';
+        detail.appendChild(empty);
+    }
+    container.appendChild(row);
+    container.appendChild(detail);
+    return container;
+}
+
+function toggleHistoryDetails(entryNode) {
+    if (!entryNode) return;
+    entryNode.classList.toggle('expanded');
+}
+
+function formatHistorySummary(entry) {
+    if (!entry) return '--';
+    const parts = [];
+    const pwr = formatHistoryValue(resolveStatusField(entry, 'pwr'));
+    if (pwr && pwr !== '--') parts.push(`PWR ${pwr}`);
+    const out = formatHistoryValue(resolveStatusField(entry, 'tep2'));
+    const inVal = formatHistoryValue(resolveStatusField(entry, 'tep4'));
+    if (out && out !== '--') parts.push(`Tep2 ${out}`);
+    if (inVal && inVal !== '--') parts.push(`Tep4 ${inVal}`);
+    return parts.length ? parts.join(' · ') : '--';
+}
+
+function createHistoryField(label, value) {
+    const field = document.createElement('div');
+    field.className = 'history-field';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'label';
+    labelEl.textContent = label;
+    const valueEl = document.createElement('span');
+    valueEl.className = 'value';
+    valueEl.textContent = formatHistoryValue(value);
+    field.appendChild(labelEl);
+    field.appendChild(valueEl);
+    return field;
+}
+
+function resolveStatusField(entry, key) {
+    if (!entry || !entry.status) return undefined;
+    return entry.status[key];
+}
+
+function hasStatusFields(entry) {
+    if (!entry || !entry.status) return false;
+    return HISTORY_STATUS_KEYS.some(key => {
+        const value = entry.status[key];
+        return value !== undefined && value !== null && value !== '';
+    });
+}
+
+function resolveHistoryField(entry, key) {
+    if (!entry || !key) return undefined;
+    if (entry[key] !== undefined && entry[key] !== null) return entry[key];
+    if (entry.status && entry.status[key] !== undefined) return entry.status[key];
+    if (entry.temperatures && entry.temperatures[key] !== undefined) return entry.temperatures[key];
+    return undefined;
+}
+
+function renderHistoryChart(entries) {
+    const canvas = document.getElementById('history-chart-canvas');
+    const empty = document.getElementById('history-chart-empty');
+    const summary = document.getElementById('history-chart-summary');
+    const legend = document.getElementById('history-chart-legend');
+    if (!canvas || !empty || !summary || !legend) return;
+    const selectedMetrics = getSelectedMetrics();
+    if (!selectedMetrics.length) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        empty.style.display = 'block';
+        empty.textContent = 'Valitse ainakin yksi mittari näytettäväksi.';
+        summary.textContent = '';
+        legend.innerHTML = '';
+        return;
+    }
+    empty.style.display = 'none';
+    const datasets = prepareMultiMetricData(entries, selectedMetrics);
+    if (!datasets.length || !datasets.some(ds => ds.points.length > 0)) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        empty.style.display = 'block';
+        empty.textContent = 'Ei dataa valituille mittareille.';
+        summary.textContent = '';
+        legend.innerHTML = '';
+        return;
+    }
+    drawMultiMetricChart(canvas, datasets);
+    updateChartLegend(legend, datasets);
+    updateChartSummary(summary, datasets);
+}
+
+function getSelectedMetrics() {
+    const checkboxes = document.querySelectorAll('.metric-check:checked');
+    return Array.from(checkboxes).map(cb => cb.value);
+}
+
+function prepareMultiMetricData(entries, metrics) {
+    return metrics.map(metric => {
+        let points = entries
+            .map(entry => ({
+                ts: entry.ts || entry.timestamp,
+                value: parseHistoryNumber(resolveHistoryField(entry, metric))
+            }))
+            .filter(item => item.ts && item.value !== null);
+        if (points.length > 500) {
+            const decimationFactor = Math.ceil(points.length / 300);
+            points = points.filter((_, index) => index % decimationFactor === 0);
+        }
+        return {
+            metric,
+            label: HISTORY_LABELS[metric] || metric,
+            color: METRIC_COLORS[metric] || '#00d9ff',
+            unit: METRIC_UNITS[metric] || '°C',
+            points
+        };
+    }).filter(ds => ds.points.length > 0);
+}
+
+function drawMultiMetricChart(canvas, datasets) {
+    const ctx = canvas.getContext('2d');
+    const padding = { left: 50, right: 50, top: 20, bottom: 40 };
+    const width = canvas.width;
+    const height = canvas.height;
+    const plotWidth = width - padding.left - padding.right;
+    const plotHeight = height - padding.top - padding.bottom;
+    ctx.clearRect(0, 0, width, height);
+    let minTs = Infinity, maxTs = -Infinity;
+    datasets.forEach(ds => {
+        ds.points.forEach(p => {
+            if (p.ts < minTs) minTs = p.ts;
+            if (p.ts > maxTs) maxTs = p.ts;
+        });
+    });
+    const tsRange = maxTs - minTs || 1;
+    const tempDatasets = datasets.filter(ds => ds.unit === '°C');
+    const pctDatasets = datasets.filter(ds => ds.unit === '%');
+    let tempMin = Infinity, tempMax = -Infinity;
+    tempDatasets.forEach(ds => {
+        ds.points.forEach(p => {
+            if (p.value < tempMin) tempMin = p.value;
+            if (p.value > tempMax) tempMax = p.value;
+        });
+    });
+    const tempRange = tempMax - tempMin || 1;
+    let pctMin = 0, pctMax = 100;
+    const pctRange = pctMax - pctMin || 1;
+    ctx.strokeStyle = '#1f2d45';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padding.left, padding.top);
+    ctx.lineTo(padding.left, height - padding.bottom);
+    ctx.lineTo(width - padding.right, height - padding.bottom);
+    if (pctDatasets.length > 0) {
+        ctx.moveTo(width - padding.right, padding.top);
+        ctx.lineTo(width - padding.right, height - padding.bottom);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    const gridLines = 5;
+    for (let i = 0; i <= gridLines; i++) {
+        const y = padding.top + (plotHeight / gridLines) * i;
+        ctx.beginPath();
+        ctx.moveTo(padding.left, y);
+        ctx.lineTo(width - padding.right, y);
+        ctx.stroke();
+    }
+    if (tempDatasets.length > 0) {
+        ctx.fillStyle = '#9fb2d4';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        for (let i = 0; i <= gridLines; i++) {
+            const value = tempMax - (tempRange / gridLines) * i;
+            const y = padding.top + (plotHeight / gridLines) * i;
+            ctx.fillText(value.toFixed(0) + '°', padding.left - 8, y + 4);
+        }
+    }
+    if (pctDatasets.length > 0) {
+        ctx.fillStyle = '#eab308';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'left';
+        for (let i = 0; i <= gridLines; i++) {
+            const value = pctMax - (pctRange / gridLines) * i;
+            const y = padding.top + (plotHeight / gridLines) * i;
+            ctx.fillText(value.toFixed(0) + '%', width - padding.right + 8, y + 4);
+        }
+    }
+    tempDatasets.forEach(ds => {
+        ctx.strokeStyle = ds.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ds.points.forEach((point, index) => {
+            const x = padding.left + ((point.ts - minTs) / tsRange) * plotWidth;
+            const y = padding.top + (1 - ((point.value - tempMin) / tempRange)) * plotHeight;
+            if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.fillStyle = ds.color;
+        ds.points.forEach(point => {
+            const x = padding.left + ((point.ts - minTs) / tsRange) * plotWidth;
+            const y = padding.top + (1 - ((point.value - tempMin) / tempRange)) * plotHeight;
+            ctx.beginPath();
+            ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    });
+    pctDatasets.forEach(ds => {
+        ctx.strokeStyle = ds.color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ds.points.forEach((point, index) => {
+            const x = padding.left + ((point.ts - minTs) / tsRange) * plotWidth;
+            const y = padding.top + (1 - ((point.value - pctMin) / pctRange)) * plotHeight;
+            if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = ds.color;
+        ds.points.forEach(point => {
+            const x = padding.left + ((point.ts - minTs) / tsRange) * plotWidth;
+            const y = padding.top + (1 - ((point.value - pctMin) / pctRange)) * plotHeight;
+            ctx.beginPath();
+            ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+        });
+    });
+    ctx.fillStyle = '#9fb2d4';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    const timeLabels = 6;
+    for (let i = 0; i <= timeLabels; i++) {
+        const ts = minTs + (tsRange / timeLabels) * i;
+        const x = padding.left + (plotWidth / timeLabels) * i;
+        const date = new Date(ts * 1000);
+        const label = date.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+        ctx.fillText(label, x, height - padding.bottom + 20);
+    }
+}
+
+function updateChartLegend(legend, datasets) {
+    legend.innerHTML = '';
+    datasets.forEach(ds => {
+        const item = document.createElement('div');
+        item.className = 'legend-item';
+        const colorBox = document.createElement('div');
+        colorBox.className = 'legend-color';
+        colorBox.style.backgroundColor = ds.color;
+        const label = document.createElement('span');
+        label.textContent = ds.label;
+        item.appendChild(colorBox);
+        item.appendChild(label);
+        legend.appendChild(item);
+    });
+}
+
+function updateChartSummary(summary, datasets) {
+    const parts = datasets.map(ds => {
+        const values = ds.points.map(p => p.value);
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        return `${ds.label}: ${min.toFixed(1)}-${max.toFixed(1)}${ds.unit}`;
+    });
+    summary.textContent = parts.join(' · ');
+}
+
+function updateMetricVisibility(entries) {
+    const hideZeros = document.getElementById('hide-zero-metrics');
+    if (!hideZeros || !hideZeros.checked) {
+        document.querySelectorAll('.metric-check').forEach(cb => {
+            cb.parentElement.classList.remove('metric-hidden');
+        });
+        return;
+    }
+    const allMetrics = ['tep1', 'tep2', 'tep4', 'tep5', 'tep6', 'tep7', 'tep8', 'tep9', 'pwr'];
+    allMetrics.forEach(metric => {
+        const hasNonZeroValues = entries.some(entry => {
+            const value = parseHistoryNumber(resolveHistoryField(entry, metric));
+            return value !== null && value !== 0;
+        });
+        const checkbox = document.querySelector(`.metric-check[value="${metric}"]`);
+        if (checkbox && checkbox.parentElement) {
+            if (hasNonZeroValues) {
+                checkbox.parentElement.classList.remove('metric-hidden');
+            } else {
+                checkbox.parentElement.classList.add('metric-hidden');
+            }
+        }
+    });
+}
+
+function parseHistoryNumber(value) {
+    if (value === undefined || value === null) return null;
+    const cleaned = value.toString().replace(/[^0-9.,-]/g, '').replace(',', '.');
+    if (!cleaned.length || cleaned === '-' || cleaned === '.') return null;
+    const parsed = parseFloat(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function setHistoryView(view) {
+    const views = document.querySelectorAll('.history-view');
+    const buttons = document.querySelectorAll('.history-view-button');
+    views.forEach(el => {
+        if (el) el.classList.toggle('active', el.id === (view === 'chart' ? 'history-chart-view' : 'history-table-view'));
+    });
+    buttons.forEach(btn => {
+        const targetView = btn && btn.dataset ? btn.dataset.historyView : '';
+        if (btn) btn.classList.toggle('active', targetView === view);
+    });
+    if (view === 'table' && historyEntries.length > 0) {
+        const tableBody = document.getElementById('history-table-body');
+        if (tableBody && !tableBody.hasChildNodes()) {
+            renderHistoryTable(historyEntries);
+        }
+    }
+}
+
+function saveChartSettings() {
+    const selectedMetrics = getSelectedMetrics();
+    const hideZeros = document.getElementById('hide-zero-metrics');
+    const settings = {
+        metrics: selectedMetrics,
+        hideZeros: hideZeros ? hideZeros.checked : false
+    };
+    try {
+        localStorage.setItem('nipo-chart-settings', JSON.stringify(settings));
+    } catch (e) {}
+}
+
+function loadChartSettings() {
+    try {
+        const saved = localStorage.getItem('nipo-chart-settings');
+        if (!saved) return;
+        const settings = JSON.parse(saved);
+        if (settings.metrics && Array.isArray(settings.metrics)) {
+            document.querySelectorAll('.metric-check').forEach(cb => {
+                cb.checked = settings.metrics.includes(cb.value);
+            });
+        }
+        const hideZeros = document.getElementById('hide-zero-metrics');
+        if (hideZeros && typeof settings.hideZeros === 'boolean') {
+            hideZeros.checked = settings.hideZeros;
+        }
+    } catch (e) {}
+}
+
+document.addEventListener('change', (event) => {
+    if (event.target.classList.contains('metric-check')) {
+        if (historyEntries.length > 0) {
+            renderHistoryChart(historyEntries.slice().reverse());
+        }
+        saveChartSettings();
+    }
+    if (event.target.id === 'hide-zero-metrics') {
+        if (historyEntries.length > 0) {
+            updateMetricVisibility(historyEntries);
+        }
+        saveChartSettings();
+    }
 });
+
+function labelForKey(key) {
+    return HISTORY_LABELS[key] || (key ? key.toUpperCase() : '--');
+}
+
+function formatHistoryValue(value) {
+    if (value === undefined || value === null) return '--';
+    const str = value.toString().trim();
+    return str.length ? str : '--';
+}
+
+function formatHistoryTimestamp(ts) {
+    if (!ts) return '--';
+    const date = new Date(ts * 1000);
+    if (isNaN(date.getTime())) return '--';
+    return date.toLocaleString('fi-FI', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+    });
+}
+
+function describeHistoryScope(entry) {
+    const hasStatus = entry && entry.status && Object.keys(entry.status).length > 0;
+    const hasTemps = entry && entry.temperatures && Object.keys(entry.temperatures).length > 0;
+    if (hasStatus && hasTemps) return 'Status + lämpötilat';
+    if (hasStatus) return 'Status';
+    if (hasTemps) return 'Lämpötilat';
+    return 'Metatieto';
+}
+
+handleDeviceTabVisibility(0);
+handleHistoryTabVisibility(0);
+setHistoryView('chart');
+loadChartSettings();

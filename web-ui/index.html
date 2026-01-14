@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fi">
+<html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,129 +8,30 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1>🔥 NIPO Heat Pump Controller</h1>
-            <div id="connection-status" class="status-indicator">Connecting...</div>
-        </header>
-
-        <nav class="tabs">
-            <button class="tab-button active" data-tab="overview">Yleiskatsaus</button>
-            <button class="tab-button" data-tab="prices">Hinnat</button>
-            <button class="tab-button" data-tab="schedule">Aikataulu</button>
-            <button class="tab-button" data-tab="history">Historia</button>
-            <button class="tab-button" data-tab="settings">Asetukset</button>
-        </nav>
-
-        <main>
-            <!-- Overview Tab -->
-            <div id="tab-overview" class="tab-content active">
-                <section class="status-card">
-                    <h2>Laitteen Tila</h2>
-                    <div id="device-status">
-                        <div class="status-row">
-                            <span>Teho:</span>
-                            <span id="status-pwr">-</span>
-                        </div>
-                        <div class="status-row">
-                            <span>Lähtevä vesi:</span>
-                            <span id="status-tep2">-</span>
-                        </div>
-                        <div class="status-row">
-                            <span>Saapuva vesi:</span>
-                            <span id="status-tep4">-</span>
-                        </div>
-                        <div class="status-row">
-                            <span>Ulkolämpötila:</span>
-                            <span id="status-tep8">-</span>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="price-card">
-                    <h2>Nykyinen Hinta</h2>
-                    <div id="current-price" class="price-large">- c/kWh</div>
-                    <div id="price-period">-</div>
-                </section>
-            </div>
-
-            <!-- Prices Tab -->
-            <div id="tab-prices" class="tab-content">
-                <h2>Sähkön Hinnat</h2>
-                <div id="price-chart"></div>
-                <div id="price-table"></div>
-            </div>
-
-            <!-- Schedule Tab -->
-            <div id="tab-schedule" class="tab-content">
-                <h2>Optimoitu Aikataulu</h2>
-                <div id="schedule-info"></div>
-                <div id="schedule-table"></div>
-            </div>
-
-            <!-- History Tab -->
-            <div id="tab-history" class="tab-content">
-                <div class="history-controls">
-                    <button class="view-btn active" data-view="chart">Graafinäkymä</button>
-                    <button class="view-btn" data-view="table">Rivinäkymä</button>
-                </div>
-                
-                <div id="history-status" class="status-message">Historia ladataan...</div>
-                
-                <div id="history-chart-view" class="history-view active">
-                    <canvas id="history-canvas" width="900" height="500"></canvas>
-                    <div id="chart-legend" class="chart-legend"></div>
-                    <div class="chart-controls">
-                        <label><input type="checkbox" class="metric-check" value="tep2" checked> Lähtevä vesi</label>
-                        <label><input type="checkbox" class="metric-check" value="tep4" checked> Saapuva vesi</label>
-                        <label><input type="checkbox" class="metric-check" value="tep1"> Lämmönvaihdin</label>
-                        <label><input type="checkbox" class="metric-check" value="tep8"> Ulkotila</label>
-                        <label><input type="checkbox" class="metric-check" value="pwr"> Kuorma %</label>
-                        <label><input type="checkbox" class="metric-check" value="tep9"> Lämpökäyrä</label>
-                    </div>
-                </div>
-                
-                <div id="history-table-view" class="history-view">
-                    <table id="history-table">
-                        <thead>
-                            <tr>
-                                <th>Aika</th>
-                                <th>TEP1</th>
-                                <th>TEP2</th>
-                                <th>TEP4</th>
-                                <th>TEP8</th>
-                                <th>PWR</th>
-                            </tr>
-                        </thead>
-                        <tbody id="history-tbody"></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Settings Tab -->
-            <div id="tab-settings" class="tab-content">
-                <h2>Asetukset</h2>
-                <form id="settings-form">
-                    <div class="form-group">
-                        <label>Cloudflare Worker URL:</label>
-                        <input type="text" id="worker-url" value="https://telemetri-api.juhku1.workers.dev">
-                    </div>
-                    <div class="form-group">
-                        <label>Historia-raja:</label>
-                        <input type="number" id="history-limit" value="200" min="10" max="10000">
-                    </div>
-                    <button type="submit">Tallenna</button>
-                </form>
-            </div>
-        </main>
-
-        <footer>
-            <p>NIPO - Nordpool Intelligent Price Optimizer | Data lähde: <span id="data-source">☁️ Cloudflare</span></p>
-        </footer>
+        <div class="header-box">
+            <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" fill="url(#grad)" stroke="#00d9ff" stroke-width="1.5" stroke-linejoin="round"/>
+                <defs>
+                    <linearGradient id="grad" x1="3" y1="2" x2="13" y2="22" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:1" />
+                        <stop offset="100%" style="stop-color:#667eea;stop-opacity:1" />
+                    </linearGradient>
+                </defs>
+            </svg>
+            <h1>NIPO</h1>
+            <a class="settings-icon" href="/optimization">⚙️</a>
+        </div>
+        <div class="subtitle">Nordpool Impromat<br>Price Optimizer</div>
+        <div class="status-line">
+            <span id="current-time">--:--</span>
+        </div>
+        
+        <div id="price-chart-container">
+            <!-- Price chart will be injected here -->
+        </div>
     </div>
-
+    
     <script src="js/config.js"></script>
-    <script src="js/api.js"></script>
-    <script src="js/chart.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>
