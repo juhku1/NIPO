@@ -95,12 +95,85 @@ function stopDevicePolling() {
 
 async function fetchDeviceTelemetry() {
     try {
-        const response = await fetch(`${API_BASE}/api/device-telemetry`);
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        const data = await response.json();
-        applyDeviceTelemetry(data);
+        // Check if we're using Cloudflare (external access)
+        const isCloudflare = API_BASE.includes('workers.dev') || API_BASE.includes('pages.dev');
+        
+        if (isCloudflare) {
+            // Pseudo-realtime: use latest telemetry entry from history
+            await fetchDeviceFromHistory();
+        } else {
+            // Local network: direct device access
+            const response = await fetch(`${API_BASE}/api/device-telemetry`);
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            applyDeviceTelemetry(data);
+        }
     } catch (error) {
         updateDeviceSummary('Laitteen päivitys epäonnistui');
+    }
+}
+
+async function fetchDeviceFromHistory() {
+    try {
+        const cloudflareUrl = 'https://telemetri-api.juhku1.workers.dev/telemetry?limit=1';
+        const response = await fetch(cloudflareUrl);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const payload = await response.json();
+        
+        if (payload.entries && payload.entries.length > 0) {
+            const latest = payload.entries[0];
+            
+            // Convert to device-telemetry format
+            const data = {
+                deviceConfigured: true,
+                status: {
+                    available: true,
+                    fields: {
+                        pwr: { display: latest.pwr || '--' },
+                        tep2: { display: latest.tep2 || '--' },
+                        tep4: { display: latest.tep4 || '--' },
+                        tep8: { display: latest.tep8 || '--' }
+                    },
+                    codes: {
+                        st1: latest.st1,
+                        st2: latest.st2,
+                        st3: latest.st3,
+                        st4: latest.st4,
+                        st5: latest.st5
+                    },
+                    descriptions: {
+                        st1: latest.st1,
+                        st2: latest.st2,
+                        st3: latest.st3,
+                        st4: latest.st4,
+                        st5: latest.st5
+                    }
+                },
+                temperatures: {
+                    available: true,
+                    fields: {
+                        tep1: { display: latest.tep1 || '--' },
+                        tep5: { display: latest.tep5 || '--' },
+                        tep6: { display: latest.tep6 || '--' },
+                        tep7: { display: latest.tep7 || '--' },
+                        tep9: { display: latest.tep9 || '--' }
+                    }
+                },
+                fetchedAt: latest.timestamp
+            };
+            
+            applyDeviceTelemetry(data);
+            
+            // Update summary with timestamp
+            const timestamp = new Date(latest.timestamp * 1000);
+            const now = new Date();
+            const minutesAgo = Math.floor((now - timestamp) / 60000);
+            updateDeviceSummary(`Päivitetty ${minutesAgo} min sitten (Cloudflare, historia)`);
+        } else {
+            updateDeviceSummary('Ei telemetria-dataa saatavilla');
+        }
+    } catch (error) {
+        updateDeviceSummary('Historia-haku epäonnistui: ' + error.message);
     }
 }
 
@@ -719,3 +792,43 @@ handleDeviceTabVisibility(0);
 handleHistoryTabVisibility(0);
 setHistoryView('chart');
 loadChartSettings();
+
+// Fetch prices and schedule from Cloudflare if using cloud UI
+async function fetchPricesFromCloudflare(date) {
+    try {
+        const url = `https://telemetri-api.juhku1.workers.dev/prices?date=${date}`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        return data.prices || [];
+    } catch (error) {
+        console.error('Failed to fetch prices:', error);
+        return [];
+    }
+}
+
+async function fetchScheduleFromCloudflare(date) {
+    try {
+        const url = `https://telemetri-api.juhku1.workers.dev/schedule?date=${date}`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        return data.schedule || [];
+    } catch (error) {
+        console.error('Failed to fetch schedule:', error);
+        return [];
+    }
+}
+
+// Initialize price/schedule loading on page load
+(async function initCloudData() {
+    const isCloudflare = API_BASE.includes('workers.dev') || API_BASE.includes('pages.dev');
+    if (isCloudflare) {
+        const today = new Date().toISOString().split('T')[0];
+        const prices = await fetchPricesFromCloudflare(today);
+        const schedule = await fetchScheduleFromCloudflare(today);
+        
+        console.log(`Loaded ${prices.length} prices and ${schedule.length} schedule entries from Cloudflare`);
+        // These would be rendered if price/schedule UI elements exist
+    }
+})();
