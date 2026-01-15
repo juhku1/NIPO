@@ -82,20 +82,19 @@ export default {
       }
     }
 
-    // POST /prices - ESP32 sends price data
+    // POST /prices - ESP32 sends price data (15-minute intervals)
     if (url.pathname === '/prices' && request.method === 'POST') {
       try {
         const data = await request.json();
         const prices = Array.isArray(data.prices) ? data.prices : [];
         
-        // Insert/replace prices for the date
+        // Insert/replace prices with timestamp
         for (const price of prices) {
           await env.DB.prepare(`
-            INSERT OR REPLACE INTO prices (date, hour, price, area)
-            VALUES (?, ?, ?, ?)
+            INSERT OR REPLACE INTO prices (timestamp, price, area)
+            VALUES (?, ?, ?)
           `).bind(
-            price.date,
-            price.hour,
+            price.timestamp,  // ISO timestamp like "2026-01-15T02:15:00.000Z"
             price.price,
             price.area || 'FI'
           ).run();
@@ -124,10 +123,10 @@ export default {
         }
         
         const result = await env.DB.prepare(`
-          SELECT date, hour, price, area 
+          SELECT timestamp, price, area 
           FROM prices 
-          WHERE date = ?
-          ORDER BY hour ASC
+          WHERE DATE(timestamp) = ?
+          ORDER BY timestamp ASC
         `).bind(date).all();
 
         return new Response(JSON.stringify({
@@ -144,26 +143,41 @@ export default {
       }
     }
 
-    // POST /schedule - ESP32 sends optimized schedule
-    if (url.pathname === '/schedule' && request.method === 'POST') {
+    // POST /schedules - ESP32 sends optimized schedules
+    if (url.pathname === '/schedules' && request.method === 'POST') {
       try {
         const data = await request.json();
-        const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+        const schedules = Array.isArray(data.schedules) ? data.schedules : [];
         
-        // Insert/replace schedule for the date
-        for (const entry of schedule) {
+        if (schedules.length === 0) {
+          return new Response(JSON.stringify({ success: true, count: 0 }), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        
+        // Get unique dates from schedules
+        const dates = [...new Set(schedules.map(s => s.date))];
+        
+        // Delete old schedules for these dates (to avoid duplicates when re-optimizing same day)
+        for (const date of dates) {
+          await env.DB.prepare(`DELETE FROM schedules WHERE date = ?`).bind(date).run();
+        }
+        
+        // Insert new schedules
+        for (const schedule of schedules) {
           await env.DB.prepare(`
-            INSERT OR REPLACE INTO schedules (date, hour, target_power, reason)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO schedules (start, end, date, duration_hours, avg_price)
+            VALUES (?, ?, ?, ?, ?)
           `).bind(
-            entry.date,
-            entry.hour,
-            entry.target_power,
-            entry.reason || null
+            schedule.start,           // "2026-01-15T02:00:00.000Z"
+            schedule.end,             // "2026-01-15T04:00:00.000Z"
+            schedule.date,            // "2026-01-15"
+            schedule.duration_hours,  // 2.0
+            schedule.avg_price        // 42.5
           ).run();
         }
 
-        return new Response(JSON.stringify({ success: true, count: schedule.length }), {
+        return new Response(JSON.stringify({ success: true, count: schedules.length, dates_updated: dates }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       } catch (error) {
@@ -174,26 +188,25 @@ export default {
       }
     }
 
-    // GET /schedule - Frontend fetches schedule data
-    if (url.pathname === '/schedule' && request.method === 'GET') {
+    // GET /schedules - Frontend fetches schedules
+    if (url.pathname === '/schedules' && request.method === 'GET') {
       try {
         const date = url.searchParams.get('date');
-        if (!date) {
-          return new Response(JSON.stringify({ error: 'Missing date parameter' }), {
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-          });
+        const limit = parseInt(url.searchParams.get('limit') || '100');
+        
+        let query, bindings;
+        if (date) {
+          query = `SELECT id, start, end, date, duration_hours, avg_price, created_at FROM schedules WHERE date = ? ORDER BY start ASC`;
+          bindings = [date];
+        } else {
+          query = `SELECT id, start, end, date, duration_hours, avg_price, created_at FROM schedules ORDER BY created_at DESC, start ASC LIMIT ?`;
+          bindings = [limit];
         }
         
-        const result = await env.DB.prepare(`
-          SELECT date, hour, target_power, reason 
-          FROM schedules 
-          WHERE date = ?
-          ORDER BY hour ASC
-        `).bind(date).all();
+        const result = await env.DB.prepare(query).bind(...bindings).all();
 
         return new Response(JSON.stringify({
-          schedule: result.results,
+          schedules: result.results,
           count: result.results.length
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }

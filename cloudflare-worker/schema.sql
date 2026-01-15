@@ -37,3 +37,39 @@ CREATE INDEX IF NOT EXISTS idx_timestamp ON telemetry(timestamp DESC);
 
 -- Index for device filtering (if multiple devices in future)
 CREATE INDEX IF NOT EXISTS idx_device ON telemetry(device_id);
+
+-- ========================================================================
+-- PRICES TABLE - Nordpool electricity prices (15-minute intervals)
+-- ========================================================================
+
+CREATE TABLE IF NOT EXISTS prices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  timestamp TEXT NOT NULL UNIQUE,  -- ISO 8601: "2026-01-15T02:15:00.000Z"
+  price REAL NOT NULL,              -- Price in cents/kWh or €/MWh
+  area TEXT DEFAULT 'FI',           -- Price area (FI, SE, NO, etc.)
+  created_at INTEGER DEFAULT (unixepoch())
+);
+
+-- Index for fast queries by date
+CREATE INDEX IF NOT EXISTS idx_prices_timestamp ON prices(timestamp);
+CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(DATE(timestamp));
+
+-- ========================================================================
+-- SCHEDULES TABLE - Optimized heating schedules
+-- ========================================================================
+
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  start TEXT NOT NULL,              -- ISO 8601: "2026-01-15T02:00:00.000Z"
+  end TEXT NOT NULL,                -- ISO 8601: "2026-01-15T04:00:00.000Z"
+  date TEXT NOT NULL,               -- Date: "2026-01-15"
+  duration_hours REAL,              -- Duration in hours (e.g., 2.0)
+  avg_price REAL,                   -- Average price during period
+  created_at INTEGER DEFAULT (unixepoch()),
+  
+  UNIQUE(start, end)                -- Prevent duplicates
+);
+
+-- Index for fast queries by date
+CREATE INDEX IF NOT EXISTS idx_schedules_date ON schedules(date);
+CREATE INDEX IF NOT EXISTS idx_schedules_start ON schedules(start);

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NIPO - Lämpöpumppuohjain</title>
+    <title>NIPO Dashboard - Lämpöpumppuohjain</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -18,19 +18,61 @@
                     </linearGradient>
                 </defs>
             </svg>
-            <h1>NIPO</h1>
-            <a class="settings-icon" href="/optimization">⚙️</a>
+            <h1>NIPO Dashboard</h1>
         </div>
-        <div class="subtitle">Nordpool Impromat<br>Price Optimizer</div>
+        <div class="subtitle">Nordpool Impromat Price Optimizer</div>
+        
         <div class="status-line">
             <span id="current-time">--:--</span>
+            <span id="connection-status" class="status-badge">⚪ Yhdistetään...</span>
         </div>
-        
-        <div id="price-chart-container">
-            <!-- Price chart will be injected here -->
+
+        <!-- Telemetry Section -->
+        <div class="section">
+            <h2>📊 Reaaliaikatilanne</h2>
+            <div id="telemetry-container" class="telemetry-grid">
+                <div class="telemetry-card">
+                    <div class="telemetry-label">Lähtevä vesi</div>
+                    <div class="telemetry-value" id="tep2-value">--</div>
+                </div>
+                <div class="telemetry-card">
+                    <div class="telemetry-label">Ulkolämpö</div>
+                    <div class="telemetry-value" id="tep8-value">--</div>
+                </div>
+                <div class="telemetry-card">
+                    <div class="telemetry-label">Tehokuorma</div>
+                    <div class="telemetry-value" id="pwr-value">--</div>
+                </div>
+                <div class="telemetry-card">
+                    <div class="telemetry-label">Käyntitila</div>
+                    <div class="telemetry-value small" id="mode-value">--</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Price Chart Section -->
+        <div class="section">
+            <h2>💰 Sähkön hinnat + Säästöjaksot</h2>
+            <div id="price-chart-container" class="chart-container">
+                <canvas id="price-chart"></canvas>
+            </div>
+            <div id="schedule-legend" class="schedule-legend"></div>
+        </div>
+
+        <!-- Schedules Section - Removed, now shown in price chart -->
+
+        <!-- Telemetry History Chart -->
+        <div class="section">
+            <h2>📈 Lämpötilahistoria (24h)</h2>
+            <div id="history-chart-container" class="chart-container">
+                <canvas id="history-chart"></canvas>
+            </div>
         </div>
     </div>
     
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
     <script src="js/config.js"></script>
     <script src="js/app.js"></script>
 </body>

@@ -12,6 +12,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <ESPAsyncWebServer.h>
@@ -160,6 +161,8 @@ void maybeWriteTelemetrySnapshot();
 void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemps, time_t timestamp);
 void trimTelemetryLog(time_t now);
 bool parseDeviceFloat(const String& raw, float& valueOut);
+void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& allPrices);
+void pushSchedulesToCloudflare(const std::vector<Period>& periods);
 
 void initializeDeviceState() {
     deviceState.deviceConfigured = (deviceAPI != nullptr);
@@ -768,10 +771,26 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     if (includeStatus && deviceState.statusHasData) {
         JsonObject status = doc["status"].to<JsonObject>();
         float tempVal;
-        if (parseDeviceFloat(deviceState.status.pwr, tempVal)) status["pwr"] = tempVal;
-        if (parseDeviceFloat(deviceState.status.tep2, tempVal)) status["tep2"] = tempVal;
-        if (parseDeviceFloat(deviceState.status.tep4, tempVal)) status["tep4"] = tempVal;
-        if (parseDeviceFloat(deviceState.status.tep8, tempVal)) status["tep8"] = tempVal;
+        if (parseDeviceFloat(deviceState.status.pwr, tempVal)) {
+            status["pwr"] = tempVal;
+        } else {
+            status["pwr"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.status.tep2, tempVal)) {
+            status["tep2"] = tempVal;
+        } else {
+            status["tep2"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.status.tep4, tempVal)) {
+            status["tep4"] = tempVal;
+        } else {
+            status["tep4"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.status.tep8, tempVal)) {
+            status["tep8"] = tempVal;
+        } else {
+            status["tep8"] = nullptr;
+        }
         status["st1"] = deviceState.status.st1;
         status["st2"] = deviceState.status.st2;
         status["st3"] = deviceState.status.st3;
@@ -782,11 +801,31 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     if (includeTemps && deviceState.tempsHasData) {
         JsonObject temps = doc["temperatures"].to<JsonObject>();
         float tempVal;
-        if (parseDeviceFloat(deviceState.temperatures.tep1, tempVal)) temps["tep1"] = tempVal;
-        if (parseDeviceFloat(deviceState.temperatures.tep5, tempVal)) temps["tep5"] = tempVal;
-        if (parseDeviceFloat(deviceState.temperatures.tep6, tempVal)) temps["tep6"] = tempVal;
-        if (parseDeviceFloat(deviceState.temperatures.tep7, tempVal)) temps["tep7"] = tempVal;
-        if (parseDeviceFloat(deviceState.temperatures.tep9, tempVal)) temps["tep9"] = tempVal;
+        if (parseDeviceFloat(deviceState.temperatures.tep1, tempVal)) {
+            temps["tep1"] = tempVal;
+        } else {
+            temps["tep1"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.temperatures.tep5, tempVal)) {
+            temps["tep5"] = tempVal;
+        } else {
+            temps["tep5"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.temperatures.tep6, tempVal)) {
+            temps["tep6"] = tempVal;
+        } else {
+            temps["tep6"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.temperatures.tep7, tempVal)) {
+            temps["tep7"] = tempVal;
+        } else {
+            temps["tep7"] = nullptr;
+        }
+        if (parseDeviceFloat(deviceState.temperatures.tep9, tempVal)) {
+            temps["tep9"] = tempVal;
+        } else {
+            temps["tep9"] = nullptr;
+        }
     }
 
     File file = LittleFS.open(TELEMETRY_LOG_FILE, "a");
@@ -806,7 +845,10 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     if (config.cloudflare_enabled && strlen(config.cloudflare_telemetry_url) > 0) {
         if (WiFi.status() == WL_CONNECTED) {
             HTTPClient http;
-            http.begin(String(config.cloudflare_telemetry_url) + "/write");
+            WiFiClientSecure client;
+            client.setInsecure();  // skip CA validation for HTTPS
+            
+            http.begin(client, String(config.cloudflare_telemetry_url) + "/write");
             http.addHeader("Content-Type", "application/json");
             http.setTimeout(5000);
             
@@ -814,8 +856,10 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
             serializeJson(doc, payload);
             
             int httpCode = http.POST(payload);
-            if (httpCode != 200) {
-                Serial.printf("[Cloudflare] Upload failed: %d\n", httpCode);
+            if (httpCode <= 0) {
+                Serial.printf("[Cloudflare] Telemetry POST failed: %s\n", http.errorToString(httpCode).c_str());
+            } else {
+                Serial.printf("[Cloudflare] POST /write -> %d (reason=%s)\n", httpCode, reason);
             }
             http.end();
         }
@@ -1280,6 +1324,57 @@ void setupWebServer() {
     server.on("/api/run", HTTP_POST, [](AsyncWebServerRequest *request) {
         request->send(200, "application/json", "{\"success\":true,\"message\":\"Job started\"}");
         runScheduledJob();
+    });
+    
+    // API: Debug raw 15min prices (cache sizes)
+    server.on("/api/debug/raw-prices", HTTP_GET, [](AsyncWebServerRequest *request) {
+        auto rawPrices = priceAPI.getAllRawPrices();
+        auto devicePrices = priceAPI.getAllPrices();
+
+        JsonDocument doc;
+        JsonArray days = doc["days"].to<JsonArray>();
+
+        int totalRaw = 0;
+        for (const auto& d : rawPrices) {
+            JsonObject obj = days.add<JsonObject>();
+            obj["date"] = d.first;
+            obj["count"] = static_cast<int>(d.second.size());
+            totalRaw += d.second.size();
+        }
+
+        doc["raw_days"] = static_cast<int>(rawPrices.size());
+        doc["raw_total"] = totalRaw;
+        doc["device_days"] = static_cast<int>(devicePrices.size());
+
+        String json;
+        serializeJson(doc, json);
+        request->send(200, "application/json", json);
+    });
+
+    // API: Manual push of raw 15min prices to Cloudflare
+    server.on("/api/test/push-raw", HTTP_POST, [](AsyncWebServerRequest *request) {
+        auto rawPrices = priceAPI.getAllRawPrices();
+
+        int days = rawPrices.size();
+        int total = 0;
+        for (const auto& d : rawPrices) total += d.second.size();
+
+        pushPricesToCloudflare(rawPrices);
+
+        JsonDocument doc;
+        doc["success"] = true;
+        doc["days"] = days;
+        doc["total"] = total;
+        String json;
+        serializeJson(doc, json);
+        request->send(200, "application/json", json);
+    });
+
+    // API: Force price refetch (clears cache and fetches fresh from Elering)
+    server.on("/api/refetch-prices", HTTP_POST, [](AsyncWebServerRequest *request) {
+        priceAPI.clearCache();  // Clear cache to force refetch
+        request->send(200, "application/json", "{\"success\":true,\"message\":\"Fetching fresh prices...\"}");
+        runScheduledJob();  // This will now fetch from Elering and push to Cloudflare
     });
     
     // API: Clear history (remove history.jsonl)
@@ -3468,10 +3563,6 @@ void fetchPrices() {
     // Fetch fresh data from API always
     Serial.println("   └─ Fetching all available prices from API...");
     
-    // Clear old cache before fetching new data  
-    Serial.println("   └─ Clearing old price cache...");
-    priceAPI.clearCache();
-    
     // Get current time from device
     time_t now = time(nullptr);
     struct tm* timeinfo = localtime(&now);
@@ -3561,11 +3652,15 @@ void fetchPrices() {
     
     // Show summary
     if (successToday || successTomorrow || successDayAfter) {
-        auto allPrices = priceAPI.getAllPrices();
-        Serial.printf("   ✅ SUCCESS! Downloaded prices for %d day(s)\n", allPrices.size());
+        auto devicePrices = priceAPI.getAllPrices();      // 30min for device
+        auto rawPrices = priceAPI.getAllRawPrices();      // 15min for cloud
+        Serial.printf("   ✅ SUCCESS! Downloaded prices for %d day(s)\n", devicePrices.size());
         
-        // Show summary for each day
-        for (const auto& dayEntry : allPrices) {
+        // Push raw 15min data to Cloudflare immediately after fetch
+        pushPricesToCloudflare(rawPrices);
+        
+        // Show summary for each day (device view)
+        for (const auto& dayEntry : devicePrices) {
             const auto& prices = dayEntry.second;
             if (!prices.empty()) {
                 float minPrice = prices[0].price;
@@ -3587,11 +3682,11 @@ void fetchPrices() {
             }
         }
         
-        int totalHours = 0;
-        for (const auto& dayEntry : allPrices) {
-            totalHours += dayEntry.second.size();
+        int totalIntervals = 0;
+        for (const auto& dayEntry : devicePrices) {
+            totalIntervals += dayEntry.second.size();
         }
-        Serial.printf("   └─ Total hours in cache: %d\n", totalHours);
+        Serial.printf("   └─ Total 30min intervals in cache: %d\n", totalIntervals);
         
     } else {
         Serial.println("   ❌ FAILED to fetch prices!");
@@ -3611,6 +3706,104 @@ void fetchPrices() {
             logActivity("ERROR: No prices available (fetch failed, no cache)");
         }
     }
+}
+
+void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& allPrices) {
+    if (!config.cloudflare_enabled) return;
+    if (strlen(config.cloudflare_telemetry_url) == 0) return;
+    if (allPrices.empty()) return;
+
+    HTTPClient http;
+    WiFiClientSecure client;
+    client.setInsecure();  // skip CA validation; Cloudflare requires HTTPS
+
+    String url = String(config.cloudflare_telemetry_url);
+    url.replace("/write", "/prices");
+
+    JsonDocument doc;
+    JsonArray pricesArray = doc["prices"].to<JsonArray>();
+
+    int total = 0;
+    for (const auto& dayEntry : allPrices) {
+        const auto& prices = dayEntry.second;
+        for (const auto& entry : prices) {
+            struct tm timeBuf;
+            gmtime_r(&entry.timestamp, &timeBuf);
+            char isoTimestamp[30];
+            strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
+
+            JsonObject priceObj = pricesArray.add<JsonObject>();
+            priceObj["timestamp"] = isoTimestamp;
+            priceObj["price"] = entry.price;
+            priceObj["area"] = "FI";
+            total++;
+        }
+    }
+
+    if (total == 0) return;
+
+    String payload;
+    serializeJson(doc, payload);
+
+    http.begin(client, url);
+    http.addHeader("Content-Type", "application/json");
+    http.setTimeout(10000);
+
+    int httpCode = http.POST(payload);
+    if (httpCode <= 0) {
+        Serial.printf("[Cloudflare] POST failed: %s\n", http.errorToString(httpCode).c_str());
+    } else {
+        Serial.printf("[Cloudflare] POST /prices -> %d (items=%d)\n", httpCode, total);
+    }
+    http.end();
+}
+
+void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
+    if (!config.cloudflare_enabled) return;
+    if (strlen(config.cloudflare_telemetry_url) == 0) return;
+    if (periods.empty()) return;
+
+    HTTPClient http;
+    WiFiClientSecure client;
+    client.setInsecure();
+
+    String url = String(config.cloudflare_telemetry_url);
+    url.replace("/write", "/schedules");
+
+    JsonDocument doc;
+    JsonArray schedulesArray = doc["schedules"].to<JsonArray>();
+
+    for (const auto& period : periods) {
+        struct tm startTimeBuf, endTimeBuf;
+        gmtime_r(&period.start, &startTimeBuf);
+        gmtime_r(&period.end, &endTimeBuf);
+        
+        char startISO[30], endISO[30];
+        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S.000Z", &startTimeBuf);
+        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S.000Z", &endTimeBuf);
+
+        JsonObject scheduleObj = schedulesArray.add<JsonObject>();
+        scheduleObj["start"] = startISO;
+        scheduleObj["end"] = endISO;
+        scheduleObj["date"] = period.day;
+        scheduleObj["duration_hours"] = period.duration_hours;
+        scheduleObj["avg_price"] = period.avg_price;
+    }
+
+    String payload;
+    serializeJson(doc, payload);
+
+    http.begin(client, url);
+    http.addHeader("Content-Type", "application/json");
+    http.setTimeout(10000);
+
+    int httpCode = http.POST(payload);
+    if (httpCode <= 0) {
+        Serial.printf("[Cloudflare] POST /schedules failed: %s\n", http.errorToString(httpCode).c_str());
+    } else {
+        Serial.printf("[Cloudflare] POST /schedules -> %d (items=%d)\n", httpCode, periods.size());
+    }
+    http.end();
 }
 
 void optimizePeriods() {
@@ -3672,6 +3865,9 @@ void optimizePeriods() {
     
     // Store periods globally
     optimizedPeriods = periods;
+    
+    // Push schedules to Cloudflare immediately after optimization
+    pushSchedulesToCloudflare(periods);
     
     // Show detailed results
     Serial.println("   📋 Optimized Schedule:");
