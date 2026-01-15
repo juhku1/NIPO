@@ -192,9 +192,17 @@ h1 {
     height: 300px;
 }
 
+#history-chart-container {
+    height: 600px;
+}
+
 #price-chart,
 #history-chart {
     max-height: 300px;
+}
+
+#history-chart {
+    max-height: 600px;
 }
 
 /* Schedules */
@@ -263,8 +271,8 @@ h1 {
 .legend-box {
     width: 16px;
     height: 16px;
-    background: rgba(102, 126, 234, 0.4);
-    border: 2px solid #667eea;
+    background: rgba(248, 113, 113, 0.4);
+    border: 2px solid #f87171;
     border-radius: 3px;
     flex-shrink: 0;
 }
@@ -315,6 +323,19 @@ h1 {
 
 /* Responsive */
 @media (max-width: 768px) {
+    #history-chart-container {
+        height: 400px;
+    }
+    
+    #history-chart {
+        max-height: 400px;
+    }
+    
+    .time-range-btn {
+        padding: 10px 20px;
+        font-size: 1rem;
+    }
+    
     h1 {
         font-size: 2em;
     }

@@ -4,7 +4,21 @@ let priceChart = null;
 let historyChart = null;
 let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
-let currentTimeRange = 24; // Default 24 hours
+let currentSchedules = []; // Store schedules for history chart
+
+// Load saved preferences from localStorage
+const savedPrefs = JSON.parse(localStorage.getItem('nipo_chart_prefs') || '{}');
+let currentTimeRange = savedPrefs.timeRange || 24; // Default 24 hours
+let hiddenDatasets = savedPrefs.hiddenDatasets || []; // Array of hidden dataset labels
+
+// Save preferences to localStorage
+function savePreferences() {
+    localStorage.setItem('nipo_chart_prefs', JSON.stringify({
+        timeRange: currentTimeRange,
+        hiddenDatasets: hiddenDatasets,
+        hideZeros: document.getElementById('hide-zeros')?.checked ?? true
+    }));
+}
 
 // Update clock
 function updateClock() {
@@ -81,7 +95,8 @@ async function fetchPricesAndSchedules() {
         
         if (pricesData.prices && pricesData.prices.length > 0) {
             currentPrices = pricesData.prices; // Store for history chart
-            renderPriceChartWithSchedules(pricesData.prices, schedulesData.schedules || []);
+            currentSchedules = schedulesData.schedules || []; // Store for history chart
+            renderPriceChartWithSchedules(pricesData.prices, currentSchedules);
         }
     } catch (error) {
         console.error('Prices/schedules fetch error:', error);
@@ -106,15 +121,15 @@ function renderPriceChartWithSchedules(prices, schedules) {
             type: 'box',
             xMin: new Date(schedule.start),
             xMax: new Date(schedule.end),
-            backgroundColor: 'rgba(102, 126, 234, 0.2)',
-            borderColor: '#667eea',
+            backgroundColor: 'rgba(248, 113, 113, 0.2)',
+            borderColor: '#f87171',
             borderWidth: 2,
             label: {
                 display: true,
                 content: `${schedule.duration_hours}h säästö`,
                 position: 'start',
                 color: '#fff',
-                backgroundColor: '#667eea',
+                backgroundColor: '#f87171',
                 font: {
                     size: 10
                 }
@@ -221,7 +236,8 @@ function updateScheduleLegend(schedules) {
 async function fetchTelemetryHistory(hours = 24) {
     try {
         // Calculate limit based on hours (4 entries per hour at 15min intervals)
-        const limit = Math.ceil(hours * 4);
+        // Use higher multiplier to account for data collection frequency variations
+        const limit = Math.min(Math.ceil(hours * 10), 10000);
         const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
         const data = await response.json();
         
@@ -256,7 +272,7 @@ function renderHistoryChart(entries, hours = 24) {
         return data.every(val => val === null || val === 0 || val === undefined);
     };
     
-    // Match prices to telemetry timestamps
+    // Match prices to telemetry timestamps and convert to percentage
     const priceData = timestamps.map(timestamp => {
         const price = currentPrices.find(p => {
             const priceTime = new Date(p.timestamp);
@@ -266,13 +282,21 @@ function renderHistoryChart(entries, hours = 24) {
         return price ? price.price : null;
     });
     
+    // Calculate max price for percentage conversion
+    const maxPrice = Math.max(...currentPrices.map(p => p.price));
+    const pricePercentData = priceData.map(price => {
+        return price !== null ? (price / maxPrice) * 100 : null;
+    });
+    
     const datasets = [
         {
             label: 'Lähtevä vesi (°C)',
             data: entries.map(e => e.tep2),
             borderColor: '#ef4444',
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y'
@@ -282,7 +306,9 @@ function renderHistoryChart(entries, hours = 24) {
             data: entries.map(e => e.tep4),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y'
@@ -292,7 +318,9 @@ function renderHistoryChart(entries, hours = 24) {
             data: entries.map(e => e.tep1),
             borderColor: '#8b5cf6',
             backgroundColor: 'rgba(139, 92, 246, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y'
@@ -302,7 +330,9 @@ function renderHistoryChart(entries, hours = 24) {
             data: entries.map(e => e.tep9),
             borderColor: '#14b8a6',
             backgroundColor: 'rgba(20, 184, 166, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y'
@@ -312,7 +342,9 @@ function renderHistoryChart(entries, hours = 24) {
             data: entries.map(e => e.tep8),
             borderColor: '#06b6d4',
             backgroundColor: 'rgba(6, 182, 212, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y'
@@ -322,20 +354,24 @@ function renderHistoryChart(entries, hours = 24) {
             data: entries.map(e => e.pwr),
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
             yAxisID: 'y1'
         },
         {
-            label: 'Sähkön hinta (€/MWh)',
-            data: priceData,
+            label: 'Sähkön hinta (% päivän max)',
+            data: pricePercentData,
             borderColor: '#10b981',
             backgroundColor: 'rgba(16, 185, 129, 0.1)',
-            borderWidth: 2,
+            borderWidth: 3,
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             spanGaps: true,
-            yAxisID: 'y2',
+            yAxisID: 'y1',
             borderDash: [5, 5]
         }
     ];
@@ -344,6 +380,28 @@ function renderHistoryChart(entries, hours = 24) {
     const filteredDatasets = hideZeros 
         ? datasets.filter(dataset => !isZeroDataset(dataset.data))
         : datasets;
+    
+    // Apply saved hidden state from user preferences
+    filteredDatasets.forEach(dataset => {
+        if (hiddenDatasets.includes(dataset.label)) {
+            dataset.hidden = true;
+        }
+    });
+    
+    // Create annotation boxes for schedule periods in history chart
+    const annotations = {};
+    currentSchedules.forEach((schedule, index) => {
+        annotations[`schedule${index}`] = {
+            type: 'box',
+            xMin: new Date(schedule.start),
+            xMax: new Date(schedule.end),
+            backgroundColor: 'rgba(248, 113, 113, 0.15)',
+            borderColor: 'rgba(248, 113, 113, 0.3)',
+            borderWidth: 1,
+            drawTime: 'beforeDatasetsDraw',
+            adjustScaleRange: false
+        };
+    });
     
     historyChart = new Chart(ctx, {
         type: 'line',
@@ -359,6 +417,9 @@ function renderHistoryChart(entries, hours = 24) {
                 intersect: false
             },
             plugins: {
+                annotation: {
+                    annotations: annotations
+                },
                 legend: {
                     labels: {
                         color: '#fff'
@@ -369,6 +430,17 @@ function renderHistoryChart(entries, hours = 24) {
                         const meta = chart.getDatasetMeta(index);
                         meta.hidden = !meta.hidden;
                         chart.update();
+                        
+                        // Save hidden state to preferences
+                        const datasetLabel = chart.data.datasets[index].label;
+                        if (meta.hidden) {
+                            if (!hiddenDatasets.includes(datasetLabel)) {
+                                hiddenDatasets.push(datasetLabel);
+                            }
+                        } else {
+                            hiddenDatasets = hiddenDatasets.filter(l => l !== datasetLabel);
+                        }
+                        savePreferences();
                     }
                 },
                 zoom: {
@@ -384,9 +456,8 @@ function renderHistoryChart(entries, hours = 24) {
                     pan: {
                         enabled: true,
                         mode: 'x',
-                    },
-                    limits: {
-                        x: {min: 'original', max: 'original'},
+                        modifierKey: null,
+                        threshold: 10,
                     }
                 }
             },
@@ -426,9 +497,11 @@ function renderHistoryChart(entries, hours = 24) {
                     type: 'linear',
                     display: true,
                     position: 'right',
+                    min: 0,
+                    max: 100,
                     title: {
                         display: true,
-                        text: 'Teho (%)',
+                        text: 'Teho / Hinta (%)',
                         color: '#fff'
                     },
                     grid: {
@@ -436,22 +509,6 @@ function renderHistoryChart(entries, hours = 24) {
                     },
                     ticks: {
                         color: '#fff'
-                    }
-                },
-                y2: {
-                    type: 'linear',
-                    display: true,
-                    position: 'right',
-                    title: {
-                        display: true,
-                        text: 'Hinta (€/MWh)',
-                        color: '#10b981'
-                    },
-                    grid: {
-                        drawOnChartArea: false
-                    },
-                    ticks: {
-                        color: '#10b981'
                     }
                 }
             }
@@ -465,6 +522,21 @@ async function initDashboard() {
     await fetchPricesAndSchedules();
     await fetchTelemetryHistory(currentTimeRange);
     
+    // Apply saved time range
+    document.querySelectorAll('.time-range-btn').forEach(btn => {
+        if (parseInt(btn.dataset.hours) === currentTimeRange) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    });
+    
+    // Apply saved hide-zeros checkbox state
+    const hideZerosCheckbox = document.getElementById('hide-zeros');
+    if (hideZerosCheckbox && savedPrefs.hideZeros !== undefined) {
+        hideZerosCheckbox.checked = savedPrefs.hideZeros;
+    }
+    
     // Time range selector event listeners
     document.querySelectorAll('.time-range-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -474,6 +546,7 @@ async function initDashboard() {
             btn.classList.add('active');
             // Update time range and fetch data
             currentTimeRange = parseInt(btn.dataset.hours);
+            savePreferences();
             fetchTelemetryHistory(currentTimeRange);
         });
     });
@@ -487,6 +560,7 @@ async function initDashboard() {
     
     // Re-render chart when checkbox changes
     document.getElementById('hide-zeros')?.addEventListener('change', () => {
+        savePreferences();
         fetchTelemetryHistory(currentTimeRange);
     });
 }
