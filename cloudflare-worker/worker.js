@@ -82,6 +82,130 @@ export default {
       }
     }
 
+    // POST /prices - ESP32 sends price data
+    if (url.pathname === '/prices' && request.method === 'POST') {
+      try {
+        const data = await request.json();
+        const prices = Array.isArray(data.prices) ? data.prices : [];
+        
+        // Insert/replace prices for the date
+        for (const price of prices) {
+          await env.DB.prepare(`
+            INSERT OR REPLACE INTO prices (date, hour, price, area)
+            VALUES (?, ?, ?, ?)
+          `).bind(
+            price.date,
+            price.hour,
+            price.price,
+            price.area || 'FI'
+          ).run();
+        }
+
+        return new Response(JSON.stringify({ success: true, count: prices.length }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /prices - Frontend fetches price data
+    if (url.pathname === '/prices' && request.method === 'GET') {
+      try {
+        const date = url.searchParams.get('date');
+        if (!date) {
+          return new Response(JSON.stringify({ error: 'Missing date parameter' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        
+        const result = await env.DB.prepare(`
+          SELECT date, hour, price, area 
+          FROM prices 
+          WHERE date = ?
+          ORDER BY hour ASC
+        `).bind(date).all();
+
+        return new Response(JSON.stringify({
+          prices: result.results,
+          count: result.results.length
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // POST /schedule - ESP32 sends optimized schedule
+    if (url.pathname === '/schedule' && request.method === 'POST') {
+      try {
+        const data = await request.json();
+        const schedule = Array.isArray(data.schedule) ? data.schedule : [];
+        
+        // Insert/replace schedule for the date
+        for (const entry of schedule) {
+          await env.DB.prepare(`
+            INSERT OR REPLACE INTO schedules (date, hour, target_power, reason)
+            VALUES (?, ?, ?, ?)
+          `).bind(
+            entry.date,
+            entry.hour,
+            entry.target_power,
+            entry.reason || null
+          ).run();
+        }
+
+        return new Response(JSON.stringify({ success: true, count: schedule.length }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /schedule - Frontend fetches schedule data
+    if (url.pathname === '/schedule' && request.method === 'GET') {
+      try {
+        const date = url.searchParams.get('date');
+        if (!date) {
+          return new Response(JSON.stringify({ error: 'Missing date parameter' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        
+        const result = await env.DB.prepare(`
+          SELECT date, hour, target_power, reason 
+          FROM schedules 
+          WHERE date = ?
+          ORDER BY hour ASC
+        `).bind(date).all();
+
+        return new Response(JSON.stringify({
+          schedule: result.results,
+          count: result.results.length
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
     return new Response('Not found', { status: 404, headers: corsHeaders });
   }
 };
