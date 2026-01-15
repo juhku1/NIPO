@@ -40,6 +40,9 @@ public:
     
     // Get all fetched prices
     std::map<String, std::vector<PriceEntry>> getAllPrices();
+
+    // Get all raw 15-minute prices (unaggregated)
+    std::map<String, std::vector<PriceEntry>> getAllRawPrices();
     
     // Clear cache
     void clearCache();
@@ -52,6 +55,7 @@ public:
 private:
     String _country;
     std::map<String, std::vector<PriceEntry>> _priceCache;
+    std::map<String, std::vector<PriceEntry>> _raw15Cache;
     
     // Parse CSV response from Elering API
     bool parseEleringCSV(const String& csv);

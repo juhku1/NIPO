@@ -3,7 +3,8 @@
 let priceChart = null;
 let historyChart = null;
 let latestTelemetry = null;
-let currentSchedules = [];
+let currentPrices = []; // Store prices for history chart
+let currentTimeRange = 24; // Default 24 hours
 
 // Update clock
 function updateClock() {
@@ -79,8 +80,8 @@ async function fetchPricesAndSchedules() {
         const schedulesData = await schedulesResponse.json();
         
         if (pricesData.prices && pricesData.prices.length > 0) {
-            currentSchedules = schedulesData.schedules || [];
-            renderPriceChartWithSchedules(pricesData.prices, currentSchedules);
+            currentPrices = pricesData.prices; // Store for history chart
+            renderPriceChartWithSchedules(pricesData.prices, schedulesData.schedules || []);
         }
     } catch (error) {
         console.error('Prices/schedules fetch error:', error);
@@ -217,20 +218,29 @@ function updateScheduleLegend(schedules) {
 }
 
 // Fetch telemetry history and render chart
-async function fetchTelemetryHistory() {
+async function fetchTelemetryHistory(hours = 24) {
     try {
-        const response = await fetch(`${API_BASE}/telemetry?limit=200`);
+        // Calculate limit based on hours (4 entries per hour at 15min intervals)
+        const limit = Math.ceil(hours * 4);
+        const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
         const data = await response.json();
         
         if (data.entries && data.entries.length > 0) {
-            renderHistoryChart(data.entries.reverse()); // Oldest first
+            renderHistoryChart(data.entries.reverse(), hours); // Oldest first
+        }
+        
+        // Update title
+        const title = document.getElementById('history-title');
+        if (title) {
+            const label = hours === 168 ? 'Viikko' : hours === 1 ? '1h' : hours === 6 ? '6h' : '24h';
+            title.textContent = `📊 Lämpötilahistoria (${label})`;
         }
     } catch (error) {
         console.error('History fetch error:', error);
     }
 }
 
-function renderHistoryChart(entries) {
+function renderHistoryChart(entries, hours = 24) {
     const ctx = document.getElementById('history-chart');
     if (!ctx) return;
     
@@ -239,6 +249,22 @@ function renderHistoryChart(entries) {
     }
     
     const timestamps = entries.map(e => new Date(e.timestamp * 1000));
+    const hideZeros = document.getElementById('hide-zeros')?.checked ?? true;
+    
+    // Helper to check if dataset has only zeros/nulls
+    const isZeroDataset = (data) => {
+        return data.every(val => val === null || val === 0 || val === undefined);
+    };
+    
+    // Match prices to telemetry timestamps
+    const priceData = timestamps.map(timestamp => {
+        const price = currentPrices.find(p => {
+            const priceTime = new Date(p.timestamp);
+            // Match within 15 minute window
+            return Math.abs(priceTime - timestamp) < 15 * 60 * 1000;
+        });
+        return price ? price.price : null;
+    });
     
     const datasets = [
         {
@@ -248,6 +274,37 @@ function renderHistoryChart(entries) {
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
             borderWidth: 2,
             fill: false,
+            spanGaps: true,
+            yAxisID: 'y'
+        },
+        {
+            label: 'Saapuva vesi (°C)',
+            data: entries.map(e => e.tep4),
+            borderColor: '#f97316',
+            backgroundColor: 'rgba(249, 115, 22, 0.1)',
+            borderWidth: 2,
+            fill: false,
+            spanGaps: true,
+            yAxisID: 'y'
+        },
+        {
+            label: 'Lämmönvaihdin (°C)',
+            data: entries.map(e => e.tep1),
+            borderColor: '#8b5cf6',
+            backgroundColor: 'rgba(139, 92, 246, 0.1)',
+            borderWidth: 2,
+            fill: false,
+            spanGaps: true,
+            yAxisID: 'y'
+        },
+        {
+            label: 'Lämpökäyrä (°C)',
+            data: entries.map(e => e.tep9),
+            borderColor: '#14b8a6',
+            backgroundColor: 'rgba(20, 184, 166, 0.1)',
+            borderWidth: 2,
+            fill: false,
+            spanGaps: true,
             yAxisID: 'y'
         },
         {
@@ -257,6 +314,7 @@ function renderHistoryChart(entries) {
             backgroundColor: 'rgba(6, 182, 212, 0.1)',
             borderWidth: 2,
             fill: false,
+            spanGaps: true,
             yAxisID: 'y'
         },
         {
@@ -266,15 +324,32 @@ function renderHistoryChart(entries) {
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
             borderWidth: 2,
             fill: false,
+            spanGaps: true,
             yAxisID: 'y1'
+        },
+        {
+            label: 'Sähkön hinta (€/MWh)',
+            data: priceData,
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+            borderWidth: 2,
+            fill: false,
+            spanGaps: true,
+            yAxisID: 'y2',
+            borderDash: [5, 5]
         }
     ];
+    
+    // Filter out datasets with only zeros if checkbox is checked
+    const filteredDatasets = hideZeros 
+        ? datasets.filter(dataset => !isZeroDataset(dataset.data))
+        : datasets;
     
     historyChart = new Chart(ctx, {
         type: 'line',
         data: {
             labels: timestamps,
-            datasets: datasets
+            datasets: filteredDatasets
         },
         options: {
             responsive: true,
@@ -287,6 +362,31 @@ function renderHistoryChart(entries) {
                 legend: {
                     labels: {
                         color: '#fff'
+                    },
+                    onClick: (e, legendItem, legend) => {
+                        const index = legendItem.datasetIndex;
+                        const chart = legend.chart;
+                        const meta = chart.getDatasetMeta(index);
+                        meta.hidden = !meta.hidden;
+                        chart.update();
+                    }
+                },
+                zoom: {
+                    zoom: {
+                        wheel: {
+                            enabled: true,
+                        },
+                        pinch: {
+                            enabled: true
+                        },
+                        mode: 'x',
+                    },
+                    pan: {
+                        enabled: true,
+                        mode: 'x',
+                    },
+                    limits: {
+                        x: {min: 'original', max: 'original'},
                     }
                 }
             },
@@ -337,6 +437,22 @@ function renderHistoryChart(entries) {
                     ticks: {
                         color: '#fff'
                     }
+                },
+                y2: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Hinta (€/MWh)',
+                        color: '#10b981'
+                    },
+                    grid: {
+                        drawOnChartArea: false
+                    },
+                    ticks: {
+                        color: '#10b981'
+                    }
                 }
             }
         }
@@ -347,10 +463,32 @@ function renderHistoryChart(entries) {
 async function initDashboard() {
     await fetchLatestTelemetry();
     await fetchPricesAndSchedules();
-    await fetchTelemetryHistory();
+    await fetchTelemetryHistory(currentTimeRange);
+    
+    // Time range selector event listeners
+    document.querySelectorAll('.time-range-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            // Remove active class from all buttons
+            document.querySelectorAll('.time-range-btn').forEach(b => b.classList.remove('active'));
+            // Add active class to clicked button
+            btn.classList.add('active');
+            // Update time range and fetch data
+            currentTimeRange = parseInt(btn.dataset.hours);
+            fetchTelemetryHistory(currentTimeRange);
+        });
+    });
     
     // Auto-refresh telemetry every 30 seconds
-    setInterval(fetchLatestTelemetry, 30000);
+    setInterval(() => {
+        fetchLatestTelemetry();
+        fetchPricesAndSchedules();
+        fetchTelemetryHistory(currentTimeRange);
+    }, 30000);
+    
+    // Re-render chart when checkbox changes
+    document.getElementById('hide-zeros')?.addEventListener('change', () => {
+        fetchTelemetryHistory(currentTimeRange);
+    });
 }
 
 // Start when DOM is ready

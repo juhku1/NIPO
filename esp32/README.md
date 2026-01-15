@@ -21,8 +21,9 @@ Price data fetching implementation utilizes the [shelly-porssisahko-en](https://
 - ✅ WiFi AP mode for initial configuration
 - ✅ Web interface (settings, dashboard)
 - ✅ Configuration stored in NVS (Preferences)
-- ⏳ Nordpool price fetching (TODO)
-- ⏳ Period optimization (TODO)
+- ✅ Nordpool price fetching (Elering CSV)
+- ✅ 30 min aggregation for device, 15 min raw retained for cloud
+- ✅ Push raw 15 min prices to Cloudflare D1 (/prices)
 - ⏳ Device timer control (TODO)
 
 ## Installation
@@ -78,24 +79,27 @@ pio device monitor --port /dev/ttyACM0 --baud 115200
 - **/config** - Settings page
 - **/api/config** (POST) - Save configuration
 - **/api/run** (POST) - Trigger job immediately
+- **/api/debug/raw-prices** (GET) - Show raw/device cache counts
+- **/api/test/push-raw** (POST) - Push cached 15 min prices to Cloudflare now
+- **/api/refetch-prices** (POST) - Clear caches, refetch Elering, push raw
 
-## Configuration
+## Configuration highlights
 
-Configuration is stored in ESP32's NVS (Non-Volatile Storage):
+- Stored in NVS (Preferences)
+- Network and device credentials
+- Optimization parameters (reduction_hours, max_periods)
+- Schedule time (hour/minute)
+- Cloudflare settings: `cloudflare_enabled`, `cloudflare_telemetry_url` (set in UI, base URL e.g. `https://your-worker.workers.dev/write`)
 
-```cpp
-struct Config {
-    char wifi_ssid[32];
-    char wifi_password[64];
-    char device_ip[16];
-    char device_username[32];
-    char device_password[32];
-    float reduction_hours;      // Default: 6.0
-    int max_periods;            // Default: 4
-    int schedule_hour;          // Default: 16
-    int schedule_minute;        // Default: 0
-};
-```
+Price flow and Cloudflare push
+- ESP32 fetches Elering prices (15 min), aggregates 2×15→30 for device, keeps raw 15 for cloud.
+- After a successful fetch, raw 15 min entries are posted to Worker `/prices` (URL built from config base URL by replacing `/write`).
+- Manual push via `POST /api/test/push-raw` sends all cached raw entries again.
+- D1 table: `prices(timestamp, price, area)` holds the 15 min data.
+
+Notes
+- HTTPS to Cloudflare uses WiFiClientSecure with `setInsecure()`.
+- Serial log on push: `[Cloudflare] POST /prices -> <code> (items=N)`.
 
 ## Development
 

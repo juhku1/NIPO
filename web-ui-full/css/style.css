@@ -95,6 +95,66 @@ h1 {
     color: #00d9ff;
 }
 
+.section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.section-header h2 {
+    margin-bottom: 0;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9em;
+    color: #a0aec0;
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox-label input[type="checkbox"] {
+    cursor: pointer;
+    width: 18px;
+    height: 18px;
+}
+
+.checkbox-label:hover {
+    color: #fff;
+}
+
+.chart-controls {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.reset-zoom-btn {
+    padding: 6px 12px;
+    background: rgba(0, 217, 255, 0.2);
+    border: 1px solid #00d9ff;
+    border-radius: 6px;
+    color: #00d9ff;
+    font-size: 0.85em;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.reset-zoom-btn:hover {
+    background: rgba(0, 217, 255, 0.3);
+    transform: translateY(-1px);
+}
+
+.chart-hint {
+    margin-top: 10px;
+    font-size: 0.8em;
+    color: #667eea;
+    text-align: center;
+}
+
 /* Telemetry Grid */
 .telemetry-grid {
     display: grid;
@@ -212,6 +272,33 @@ h1 {
 .legend-details {
     color: #a0aec0;
     margin-left: auto;
+}
+
+.time-range-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.time-range-btn {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #fff;
+    padding: 6px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    transition: all 0.2s;
+}
+
+.time-range-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.time-range-btn.active {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border-color: #667eea;
+    font-weight: 600;
 }
 
 .loading-text,

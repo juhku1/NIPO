@@ -63,16 +63,36 @@
 
         <!-- Telemetry History Chart -->
         <div class="section">
-            <h2>📈 Lämpötilahistoria (24h)</h2>
+            <div class="section-header">
+                <h2 id="history-title">📈 Lämpötilahistoria (24h)</h2>
+                <div class="chart-controls">
+                    <div class="time-range-buttons">
+                        <button class="time-range-btn" data-hours="1">1h</button>
+                        <button class="time-range-btn" data-hours="6">6h</button>
+                        <button class="time-range-btn active" data-hours="24">24h</button>
+                        <button class="time-range-btn" data-hours="168">Viikko</button>
+                    </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="hide-zeros" checked>
+                        <span>Piilota nolla-arvot</span>
+                    </label>
+                    <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset Zoom</button>
+                </div>
+            </div>
             <div id="history-chart-container" class="chart-container">
                 <canvas id="history-chart"></canvas>
             </div>
+            <div class="chart-hint">💡 Zoomaa: scroll-pyörä | Panoroi: vedä hiirellä | Reset: klikkaa nappia</div>
         </div>
     </div>
+    
+    <!-- Password protection - load first -->
+    <script src="js/auth.js"></script>
     
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
     <script src="js/config.js"></script>
     <script src="js/app.js"></script>
 </body>

@@ -75,7 +75,7 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
     int lineCount = 0;
     int priceCount = 0;
     
-    // Buffer for aggregating 2x15min -> 30min
+    // Buffer for aggregating 2x15min -> 30min (device)
     bool hasPendingPrice = false;
     float pendingPrice = 0;
     time_t pendingTimestamp = 0;
@@ -157,7 +157,13 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         char dateKey[11];
                         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
                         
-                        // Aggregate 2x15min -> 30min
+                        // Store raw 15min entry for cloud
+                        PriceEntry rawEntry;
+                        rawEntry.timestamp = timestamp;
+                        rawEntry.price = price;
+                        _raw15Cache[String(dateKey)].push_back(rawEntry);
+
+                        // Aggregate 2x15min -> 30min for device
                         if (!hasPendingPrice) {
                             // First 15min of the pair
                             pendingPrice = price;
@@ -324,8 +330,13 @@ std::map<String, std::vector<PriceEntry>> PriceAPI::getAllPrices() {
     return _priceCache;
 }
 
+std::map<String, std::vector<PriceEntry>> PriceAPI::getAllRawPrices() {
+    return _raw15Cache;
+}
+
 void PriceAPI::clearCache() {
     _priceCache.clear();
+    _raw15Cache.clear();
 }
 
 // ============================================================================
