@@ -300,7 +300,7 @@ async function fetchTelemetryHistory(hours = 24) {
         // Calculate limit based on hours (4 entries per hour at 15min intervals)
         // Use higher multiplier to account for data collection frequency variations
         const limit = Math.min(Math.ceil(hours * 10), 10000);
-        const response = await fetch(`${API_BASE}/api/telemetry?limit=${limit}`);
+        const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
         const data = await response.json();
         
         if (data.entries && data.entries.length > 0) {

@@ -80,8 +80,6 @@ enum TelemetryLogMode {
     TELEMETRY_LOG_DETAILED = 1
 };
 
-#define TELEMETRY_LOG_FILE "/telemetry_history.jsonl"
-
 struct TelemetryLoggerState {
     DeviceStatus lastStatusSample;
     TemperatureReadings lastTempSample;
@@ -90,18 +88,9 @@ struct TelemetryLoggerState {
     time_t lastStatusLoggedAt = 0;
     time_t lastTempLoggedAt = 0;
     time_t lastSnapshotAt = 0;
-    unsigned long lastTrimCheckMs = 0;
 };
 
 TelemetryLoggerState telemetryLoggerState;
-
-// Telemetry cache for fast API responses
-struct TelemetryCache {
-    std::vector<String> entries;
-    int totalLines = 0;
-    unsigned long lastUpdateMs = 0;
-    bool valid = false;
-} telemetryCache;
 
 // Device telemetry cache
 const unsigned long DEVICE_STATUS_POLL_INTERVAL_MS = 10000;   // 10 s for status bits / power
@@ -161,7 +150,6 @@ void handleStatusLogging(const DeviceStatus& status);
 void handleTemperatureLogging(const TemperatureReadings& readings);
 void maybeWriteTelemetrySnapshot();
 void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemps, time_t timestamp);
-void trimTelemetryLog(time_t now);
 bool parseDeviceFloat(const String& raw, float& valueOut);
 void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& allPrices);
 void pushSchedulesToCloudflare(const std::vector<Period>& periods);
@@ -766,15 +754,13 @@ static bool temperatureBlockChanged(const TemperatureReadings& current,
 }
 
 void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemps, time_t timestamp) {
-    Serial.printf("[DEBUG] appendTelemetryLog: reason=%s, includeStatus=%d, includeTemps=%d, ts=%ld\n", 
-                  reason, includeStatus, includeTemps, timestamp);
     if (!telemetryLoggingEnabled()) return;
     if (timestamp < 1000000000) return;
+    
     JsonDocument doc;
     doc["ts"] = timestamp;
     doc["mode"] = (config.telemetry_logging_mode == TELEMETRY_LOG_DETAILED) ? "detailed" : "general";
     doc["reason"] = reason;
-    Serial.println("[DEBUG] appendTelemetryLog: JSON doc created");
 
     if (includeStatus && deviceState.statusHasData) {
         JsonObject status = doc["status"].to<JsonObject>();
@@ -836,27 +822,12 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
         }
     }
 
-    Serial.println("[DEBUG] appendTelemetryLog: Writing to file");
-    File file = LittleFS.open(TELEMETRY_LOG_FILE, "a");
-    if (!file) {
-        Serial.println("[Telemetry] Failed to open telemetry log for writing");
-        return;
-    }
-
-    serializeJson(doc, file);
-    file.println();
-    file.close();
-
-    Serial.println("[DEBUG] appendTelemetryLog: File written");
-    // Invalidate cache
-    telemetryCache.valid = false;
-
-    // Send to Cloudflare if enabled
+    // Send to Cloudflare (no local file storage)
     if (config.cloudflare_enabled && strlen(config.cloudflare_telemetry_url) > 0) {
         if (WiFi.status() == WL_CONNECTED) {
             HTTPClient http;
             WiFiClientSecure client;
-            client.setInsecure();  // skip CA validation for HTTPS
+            client.setInsecure();
             
             http.begin(client, String(config.cloudflare_telemetry_url) + "/write");
             http.addHeader("Content-Type", "application/json");
@@ -873,68 +844,6 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
             }
             http.end();
         }
-    }
-
-    Serial.println("[DEBUG] appendTelemetryLog: Cloudflare done, calling trimTelemetryLog");
-    // Trim periodically by retention window
-    if (config.telemetry_retention_days > 0) {
-        trimTelemetryLog(timestamp);
-    }
-    Serial.println("[DEBUG] appendTelemetryLog: DONE");
-}
-
-void trimTelemetryLog(time_t now) {
-    if (!LittleFS.exists(TELEMETRY_LOG_FILE)) return;
-    if (config.telemetry_retention_days <= 0) return;
-    unsigned long currentMs = millis();
-    if (telemetryLoggerState.lastTrimCheckMs != 0 &&
-        currentMs - telemetryLoggerState.lastTrimCheckMs < 3600000UL) {
-        return;
-    }
-    telemetryLoggerState.lastTrimCheckMs = currentMs;
-
-    time_t cutoff = now - (config.telemetry_retention_days * 86400L);
-    File source = LittleFS.open(TELEMETRY_LOG_FILE, "r");
-    if (!source) {
-        Serial.println("[Telemetry] Failed to open telemetry log for trimming");
-        return;
-    }
-
-    File temp = LittleFS.open("/telemetry_tmp.jsonl", "w");
-    if (!temp) {
-        Serial.println("[Telemetry] Failed to create temp telemetry log");
-        source.close();
-        return;
-    }
-
-    int kept = 0;
-    int removed = 0;
-    while (source.available()) {
-        String line = source.readStringUntil('\n');
-        if (!line.length()) continue;
-        JsonDocument doc;
-        DeserializationError err = deserializeJson(doc, line);
-        if (err) {
-            continue;
-        }
-        time_t ts = doc["ts"].as<time_t>();
-        if (ts >= cutoff) {
-            temp.println(line);
-            kept++;
-        } else {
-            removed++;
-        }
-    }
-
-    source.close();
-    temp.close();
-
-    LittleFS.remove(TELEMETRY_LOG_FILE);
-    if (!LittleFS.rename("/telemetry_tmp.jsonl", TELEMETRY_LOG_FILE)) {
-        Serial.println("[Telemetry] Failed to finalize trimmed telemetry log");
-    } else {
-        Serial.printf("[Telemetry] Trimmed history: kept %d, removed %d\n", kept, removed);
-        telemetryCache.valid = false;
     }
 }
 
@@ -1218,8 +1127,15 @@ void setupWebServer() {
         }
         
         saveConfig();
-        
+
+        // Reinitialize device connection with new credentials (async)
         request->send(200, "application/json", "{\"success\":true}");
+        xTaskCreatePinnedToCore([](void* param) {
+            delay(100);
+            initializeDeviceState();
+            runScheduledJob();
+            vTaskDelete(NULL);
+        }, "reinitDevice", 4096, nullptr, 1, nullptr, 1);
     });
     
     // API: Save optimization configuration
@@ -1348,7 +1264,11 @@ void setupWebServer() {
     // API: Run job now
     server.on("/api/run", HTTP_POST, [](AsyncWebServerRequest *request) {
         request->send(200, "application/json", "{\"success\":true,\"message\":\"Job started\"}");
-        runScheduledJob();
+        xTaskCreatePinnedToCore([](void* param) {
+            delay(100);
+            runScheduledJob();
+            vTaskDelete(NULL);
+        }, "runJobNow", 4096, nullptr, 1, nullptr, 1);
     });
     
     // API: Debug raw 15min prices (cache sizes)
@@ -1438,74 +1358,46 @@ void setupWebServer() {
         request->send(200, "application/json", response);
     });
 
-    server.on("/api/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
-        int limit = 200;
-        if (request->hasParam("limit")) {
-            limit = request->getParam("limit")->value().toInt();
-        }
-        if (limit < 50) limit = 50;
-        if (limit > 500) limit = 500;
+        server.on("/api/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
+            int limit = 200;
+            if (request->hasParam("limit")) {
+                limit = request->getParam("limit")->value().toInt();
+            }
+            if (limit < 50) limit = 50;
+            if (limit > 500) limit = 500;
 
-        if (!LittleFS.exists(TELEMETRY_LOG_FILE)) {
-            request->send(200, "application/json", "{\"entries\":[],\"meta\":{\"total\":0,\"returned\":0}}"
-            );
-            return;
-        }
-
-        // Update cache if needed (every 30 seconds max)
-        unsigned long now = millis();
-        if (!telemetryCache.valid || now - telemetryCache.lastUpdateMs > 30000) {
-            File file = LittleFS.open(TELEMETRY_LOG_FILE, "r");
-            if (!file) {
-                request->send(500, "application/json", "{\"error\":\"Failed to open telemetry log\"}");
+            if (!config.cloudflare_enabled || strlen(config.cloudflare_telemetry_url) == 0) {
+                request->send(503, "application/json", "{\"error\":\"Cloudflare telemetry disabled\"}");
                 return;
             }
 
-            // Read lines directly without loading entire file to RAM
-            telemetryCache.entries.clear();
-            telemetryCache.entries.reserve(500);
-            
-            while (file.available()) {
-                String line = file.readStringUntil('\n');
-                line.trim();
-                if (line.length()) {
-                    telemetryCache.entries.push_back(line);
-                }
+            if (WiFi.status() != WL_CONNECTED) {
+                request->send(503, "application/json", "{\"error\":\"ESP32 has no network connection\"}");
+                return;
             }
-            file.close();
 
-            telemetryCache.totalLines = telemetryCache.entries.size();
-            telemetryCache.lastUpdateMs = now;
-            telemetryCache.valid = true;
-        }
+            WiFiClientSecure client;
+            client.setInsecure();
+            HTTPClient http;
+            String url = String(config.cloudflare_telemetry_url) + "/telemetry?limit=" + String(limit);
 
-        // Use cached data
-        int total = telemetryCache.totalLines;
-        int startIndex = total - limit;
-        if (startIndex < 0) startIndex = 0;
+            if (!http.begin(client, url)) {
+                request->send(502, "application/json", "{\"error\":\"Failed to initialize Cloudflare request\"}");
+                return;
+            }
 
-        AsyncResponseStream *response = request->beginResponseStream("application/json");
-        response->print("{\"entries\":[");
-        
-        bool first = true;
-        int returned = 0;
-        for (int i = total - 1; i >= startIndex; --i) {
-            JsonDocument doc;
-            DeserializationError err = deserializeJson(doc, telemetryCache.entries[i]);
-            if (err) continue;
-            if (!first) response->print(",");
-            first = false;
-            serializeJson(doc, *response);
-            returned++;
-        }
-        
-        response->print("],\"meta\":{\"total\":");
-        response->print(total);
-        response->print(",\"returned\":");
-        response->print(returned);
-        response->print("}}\n");
-        request->send(response);
-    });
+            int httpCode = http.GET();
+            if (httpCode <= 0) {
+                Serial.printf("[Telemetry] Cloudflare fetch failed: %s\n", http.errorToString(httpCode).c_str());
+                http.end();
+                request->send(502, "application/json", "{\"error\":\"Failed to fetch telemetry from Cloudflare\"}");
+                return;
+            }
+
+            String payload = http.getString();
+            http.end();
+            request->send(httpCode, "application/json", payload);
+        });
 
     server.on("/api/device-telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
         JsonDocument doc;

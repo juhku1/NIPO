@@ -8,7 +8,7 @@
 
 DeviceAPI::DeviceAPI(const char* ip, const char* username, const char* password) {
     _baseUrl = String("http://") + ip;
-    _timeout = 10000;  // 10 seconds
+    _timeout = 30000;  // 30 seconds (increased for unstable network)
     _postWait = 5.0;   // Fujitsu recommends 5s wait after POST
     _lastRtcc = "";
     
@@ -16,6 +16,9 @@ DeviceAPI::DeviceAPI(const char* ip, const char* username, const char* password)
     String credentials = String(username) + ":" + String(password);
     String encoded = base64::encode(credentials);
     _authHeader = "Basic " + encoded;
+    
+    Serial.printf("[DeviceAPI] Initialized for %s with timeout %dms\n", ip, _timeout);
+    Serial.printf("[DeviceAPI] Using credentials: %s:***\n", username);
 }
 
 bool DeviceAPI::httpGet(const char* endpoint, String& response) {
