@@ -146,7 +146,35 @@ function updateConnectionStatus() {
 }
 
 // Fetch and display prices with schedules overlaid
-// Fetch prices and schedules - now handled by date-specific functions below
+async function fetchPrices() {
+    try {
+        const response = await fetch(`${API_BASE}/prices`);
+        const data = await response.json();
+        
+        if (data.prices && data.prices.length > 0) {
+            currentPrices = data.prices;
+            renderPriceChart(data.prices);
+        }
+    } catch (error) {
+        console.error('Prices fetch error:', error);
+    }
+}
+
+async function fetchSchedules() {
+    try {
+        const response = await fetch(`${API_BASE}/schedules`);
+        const data = await response.json();
+        
+        if (data.schedules && data.schedules.length > 0) {
+            currentSchedules = data.schedules;
+            if (currentPrices.length > 0) {
+                renderPriceChart(currentPrices);
+            }
+        }
+    } catch (error) {
+        console.error('Schedules fetch error:', error);
+    }
+}
 
 function renderPriceChart(prices) {
     // Remove no-data message if it exists
