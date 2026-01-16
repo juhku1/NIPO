@@ -16,8 +16,12 @@ export default {
     if (url.pathname === '/write' && request.method === 'POST') {
       try {
         const data = await request.json();
+        console.log('Received telemetry:', JSON.stringify(data));
         
-        await env.DB.prepare(`
+        const timestamp = data.ts || Math.floor(Date.now() / 1000);
+        console.log('Using timestamp:', timestamp, 'from data.ts:', data.ts);
+        
+        const result = await env.DB.prepare(`
           INSERT INTO telemetry (
             timestamp, device_id,
             tep1, tep2, tep3, tep4, tep5, tep6, tep7, tep8, tep9,
@@ -25,7 +29,7 @@ export default {
             st1, st2, st3, st4, st5
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
-          data.ts || Date.now(),
+          timestamp,
           data.device_id || 'esp32',
           data.temperatures?.tep1 || null,
           data.status?.tep2 || null,
@@ -46,11 +50,13 @@ export default {
           data.status?.st5 || null
         ).run();
 
-        return new Response(JSON.stringify({ success: true }), {
+        console.log('DB result:', JSON.stringify(result.meta));
+        return new Response(JSON.stringify({ success: true, inserted: result.meta.changes }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), {
+        console.error('DB INSERT error:', error);
+        return new Response(JSON.stringify({ error: error.message, stack: error.stack }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
