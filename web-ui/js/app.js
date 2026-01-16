@@ -144,17 +144,17 @@ function updatePriceDateDisplay() {
     const compareDate = new Date(priceDate);
     compareDate.setHours(0, 0, 0, 0);
     
-    const options = { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' };
+    const options = { weekday: 'short', day: 'numeric', month: 'numeric' };
     const dateStr = priceDate.toLocaleDateString('fi-FI', options);
     
     if (compareDate.getTime() === today.getTime()) {
-        display.textContent = `Tänään (${dateStr})`;
+        display.innerHTML = `Tänään<br>${dateStr}`;
     } else if (compareDate.getTime() === today.getTime() - 86400000) {
-        display.textContent = `Eilen (${dateStr})`;
+        display.innerHTML = `Eilen<br>${dateStr}`;
     } else if (compareDate.getTime() === today.getTime() + 86400000) {
-        display.textContent = `Huomenna (${dateStr})`;
+        display.innerHTML = `Huomenna<br>${dateStr}`;
     } else {
-        display.textContent = dateStr;
+        display.innerHTML = `<br>${dateStr}`;
     }
 }
 
