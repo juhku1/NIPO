@@ -247,6 +247,15 @@ function updateThermometer(fieldId, value) {
         const maxTemp = 30;
         const percentage = Math.max(0, Math.min(100, ((value - minTemp) / (maxTemp - minTemp)) * 100));
         mercuryEl.style.height = `${percentage}%`;
+        
+        // Color: blue for freezing, red for warm
+        if (value < 0) {
+            mercuryEl.classList.add('cold');
+            mercuryEl.classList.remove('warm');
+        } else {
+            mercuryEl.classList.add('warm');
+            mercuryEl.classList.remove('cold');
+        }
     }
 }
 
@@ -270,18 +279,8 @@ function updatePowerField(fieldId, value) {
         leds.forEach((led, index) => {
             if (index < activeLeds) {
                 led.classList.add('active');
-                // Color coding: green (0-50%), yellow (50-75%), red (75-100%)
-                if (value > 75) {
-                    led.classList.add('high');
-                    led.classList.remove('medium');
-                } else if (value > 50) {
-                    led.classList.add('medium');
-                    led.classList.remove('high');
-                } else {
-                    led.classList.remove('medium', 'high');
-                }
             } else {
-                led.classList.remove('active', 'medium', 'high');
+                led.classList.remove('active');
             }
         });
     }

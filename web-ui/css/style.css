@@ -312,13 +312,15 @@ h1 {
 
 .power-leds {
     display: flex;
+    flex-direction: column-reverse;
     gap: 4px;
     margin-top: 8px;
+    height: 100px;
 }
 
 .power-led {
     flex: 1;
-    height: 6px;
+    width: 100%;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 3px;
     transition: background 0.3s ease;
@@ -327,16 +329,6 @@ h1 {
 .power-led.active {
     background: #10b981;
     box-shadow: 0 0 8px #10b981;
-}
-
-.power-led.active.medium {
-    background: #f59e0b;
-    box-shadow: 0 0 8px #f59e0b;
-}
-
-.power-led.active.high {
-    background: #ef4444;
-    box-shadow: 0 0 8px #ef4444;
 }
 
 /* Thermometer */
@@ -402,10 +394,18 @@ h1 {
 
 .thermometer-mercury {
     width: 100%;
-    background: linear-gradient(180deg, #ef4444 0%, #f97316 30%, #eab308 50%, #22c55e 70%, #06b6d4 100%);
+    background: #ef4444;
     border-radius: 0 0 6px 6px;
-    transition: height 0.5s ease;
+    transition: height 0.5s ease, background 0.3s ease;
     height: 50%;
+}
+
+.thermometer-mercury.cold {
+    background: #06b6d4;
+}
+
+.thermometer-mercury.warm {
+    background: #ef4444;
 }
 
 .thermometer-bulb {
