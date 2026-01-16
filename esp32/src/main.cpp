@@ -1031,8 +1031,8 @@ void loadConfig() {
     strcpy(config.device_ip, preferences.getString("device_ip", "").c_str());
     strcpy(config.device_username, preferences.getString("device_user", "admin").c_str());
     strcpy(config.device_password, preferences.getString("device_pass", "").c_str());
-    // Force correct Cloudflare URL
-    strcpy(config.cloudflare_telemetry_url, "https://telemetri-api.juhku1.workers.dev");
+    // Force correct Cloudflare URL with /api prefix
+    strcpy(config.cloudflare_telemetry_url, "https://telemetri-api.juhku1.workers.dev/api");
     config.cloudflare_enabled = true;
     
     config.reduction_hours = preferences.getFloat("reduction_h", 6.0);

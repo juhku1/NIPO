@@ -12,8 +12,8 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
-    // POST /write - ESP32 sends telemetry data
-    if (url.pathname === '/write' && request.method === 'POST') {
+    // POST /api/write - ESP32 sends telemetry data
+    if (url.pathname === '/api/write' && request.method === 'POST') {
       try {
         const data = await request.json();
         console.log('Received telemetry:', JSON.stringify(data));
@@ -52,13 +52,23 @@ export default {
 
         console.log('DB result:', JSON.stringify(result.meta));
         return new Response(JSON.stringify({ success: true, inserted: result.meta.changes }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          headers: { 
+            ...corsHeaders, 
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
         });
       } catch (error) {
         console.error('DB INSERT error:', error);
         return new Response(JSON.stringify({ error: error.message, stack: error.stack }), {
           status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          headers: { 
+            ...corsHeaders, 
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+          }
         });
       }
     }
@@ -70,7 +80,7 @@ export default {
         
         const result = await env.DB.prepare(`
           SELECT * FROM telemetry 
-          ORDER BY timestamp DESC 
+          ORDER BY id DESC 
           LIMIT ?
         `).bind(limit).all();
 

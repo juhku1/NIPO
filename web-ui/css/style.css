@@ -349,9 +349,9 @@ h1 {
     }
     
     .nav-arrow {
-        min-width: 50px;
-        min-height: 50px;
-        font-size: 1.2rem;
+        min-width: 36px;
+        min-height: 36px;
+        font-size: 0.9rem;
     }
     
     .date-display {
@@ -425,22 +425,22 @@ h1 {
 }
 
 .nav-arrow {
-    background: linear-gradient(135deg, #00d9ff 0%, #667eea 100%);
-    border: none;
-    color: white;
-    font-size: 1.5rem;
-    min-width: 60px;
-    min-height: 60px;
-    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #00d9ff;
+    font-size: 1rem;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 8px;
     cursor: pointer;
     transition: all 0.2s ease;
-    font-weight: bold;
-    box-shadow: 0 4px 15px rgba(0, 217, 255, 0.3);
+    font-weight: normal;
 }
 
 .nav-arrow:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: #00d9ff;
     transform: scale(1.05);
-    box-shadow: 0 6px 20px rgba(0, 217, 255, 0.5);
 }
 
 .nav-arrow:active {
