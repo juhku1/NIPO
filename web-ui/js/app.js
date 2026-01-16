@@ -564,7 +564,7 @@ function renderHistoryChart(entries, hours = 24) {
     
     const datasets = [
         {
-            label: 'Lähtevä vesi (°C)',
+            label: 'Lähtövesi',
             data: entries.map(e => getField(e, 'tep2')),
             borderColor: '#ef4444',
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
@@ -576,7 +576,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Saapuva vesi (°C)',
+            label: 'Pyynti',
             data: entries.map(e => getField(e, 'tep4')),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
@@ -588,7 +588,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Lämmönvaihdin (°C)',
+            label: 'Lämmönvaihdin',
             data: entries.map(e => getField(e, 'tep1')),
             borderColor: '#8b5cf6',
             backgroundColor: 'rgba(139, 92, 246, 0.1)',
@@ -600,19 +600,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Lämpökäyrä (°C)',
-            data: entries.map(e => getField(e, 'tep9')),
-            borderColor: '#14b8a6',
-            backgroundColor: 'rgba(20, 184, 166, 0.1)',
-            borderWidth: 3,
-            pointRadius: 0,
-            pointHoverRadius: 6,
-            fill: false,
-            spanGaps: true,
-            yAxisID: 'y'
-        },
-        {
-            label: 'Ulkolämpö (°C)',
+            label: 'Ulko',
             data: entries.map(e => getField(e, 'tep8')),
             borderColor: '#06b6d4',
             backgroundColor: 'rgba(6, 182, 212, 0.1)',
@@ -624,7 +612,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Tehokuorma (%)',
+            label: 'Teho',
             data: entries.map(e => getField(e, 'pwr')),
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
@@ -636,7 +624,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y1'
         },
         {
-            label: 'Sähkön hinta (% päivän max)',
+            label: 'Hinta / Max',
             data: pricePercentData,
             borderColor: '#10b981',
             backgroundColor: 'rgba(16, 185, 129, 0.1)',
