@@ -401,8 +401,7 @@ void loop() {
     static unsigned long lastWiFiCheck = 0;
     static unsigned long lastLedUpdate = 0;
     static bool dailyJobRun = false;
-    static bool afternoonJobRun = false;
-    static int afternoonRetries = 0;
+    static int jobRetries = 0;
     
     unsigned long now = millis();
 
@@ -522,75 +521,40 @@ void loop() {
         
         struct tm* timeinfo = localtime(&t);
         
-        // Daily job at configured time (default 16:00) - fetch both days and optimize
-        if (timeinfo->tm_hour == config.schedule_hour && 
-            timeinfo->tm_min == config.schedule_minute) {
-            
-            if (!dailyJobRun) {
-                Serial.println("\n⏰ Running daily scheduled job...");
-                logActivity("Daily scheduled job started");
-                runScheduledJob();
-                dailyJobRun = true;
-                afternoonJobRun = false;  // Reset afternoon job for tomorrow
-                afternoonRetries = 0;
-            }
-        } else {
-            dailyJobRun = false;  // Reset flag for next day
-        }
-        
-        // Afternoon job at 15:00 - fetch tomorrow's prices (published ~14:00 EET)
-        // Retry every hour until midnight if not found
+        // Daily job starting at 15:00 - fetch prices, optimize, and push to cloud
+        // Retry every hour until successful or midnight
         if (timeinfo->tm_hour >= 15 && timeinfo->tm_hour < 24) {
-            if (!afternoonJobRun || (afternoonRetries < 9 && timeinfo->tm_min == 0)) {
-                // Check if we already have tomorrow's prices
+            // Run at 15:00 or retry every hour if previous attempts failed
+            if ((timeinfo->tm_hour == 15 && timeinfo->tm_min == config.schedule_minute && !dailyJobRun) ||
+                (!dailyJobRun && timeinfo->tm_min == 0)) {
+                
+                Serial.printf("\n⏰ Running daily job (attempt %d at %02d:%02d)...\n", 
+                             jobRetries + 1, timeinfo->tm_hour, timeinfo->tm_min);
+                logActivity("Daily job started");
+                
+                // Run the full job: fetch prices, optimize, update device
+                runScheduledJob();
+                
+                // Check if we got tomorrow's prices (indicator of success)
                 char tomorrow[11];
                 time_t tomorrow_t = t + 86400;
                 struct tm* tomorrow_info = localtime(&tomorrow_t);
                 strftime(tomorrow, sizeof(tomorrow), "%Y-%m-%d", tomorrow_info);
-                
                 auto tomorrowPrices = priceAPI.getPricesForDay(tomorrow);
                 
-                if (tomorrowPrices.empty() || tomorrowPrices.size() < 40) {
-                    Serial.printf("\n⏰ Fetching tomorrow's prices (attempt %d)...\n", afternoonRetries + 1);
-                    
-                    // Build URL for tomorrow only
-                    int offset_hours = 2;
-                    char tzFormatted[10];
-                    snprintf(tzFormatted, sizeof(tzFormatted), "%%2B%02d:00", offset_hours);
-                    
-                    char tomorrowStart[50], tomorrowEnd[50];
-                    strftime(tomorrowStart, sizeof(tomorrowStart), "%Y-%m-%dT00:00:00", tomorrow_info);
-                    strftime(tomorrowEnd, sizeof(tomorrowEnd), "%Y-%m-%dT23:59:59", tomorrow_info);
-                    strcat(tomorrowStart, tzFormatted);
-                    strcat(tomorrowEnd, tzFormatted);
-                    
-                    if (priceAPI.fetchPrices(tomorrowStart, tomorrowEnd)) {
-                        auto prices = priceAPI.getPricesForDay(tomorrow);
-                        if (prices.size() >= 40) {
-                            Serial.printf("✓ Tomorrow's prices fetched (%d entries)\n", prices.size());
-                            char logMsg[100];
-                            snprintf(logMsg, sizeof(logMsg), "Fetched tomorrow's prices: %d entries", prices.size());
-                            logActivity(logMsg);
-                            afternoonJobRun = true;
-                            afternoonRetries = 0;
-                        } else {
-                            Serial.printf("⚠️  Only %d prices found, will retry in 1 hour\n", prices.size());
-                            afternoonRetries++;
-                        }
-                    } else {
-                        Serial.println("✗ Failed to fetch tomorrow's prices, will retry in 1 hour");
-                        afternoonRetries++;
-                    }
+                if (!tomorrowPrices.empty() && tomorrowPrices.size() >= 40) {
+                    Serial.printf("✅ Job successful! Tomorrow's prices available (%d entries)\n", tomorrowPrices.size());
+                    dailyJobRun = true;
+                    jobRetries = 0;
                 } else {
-                    if (!afternoonJobRun) {
-                        Serial.printf("✓ Tomorrow's prices already available (%d entries)\n", tomorrowPrices.size());
-                    }
-                    afternoonJobRun = true;
+                    Serial.printf("⚠️  Tomorrow's prices not yet available, will retry in 1 hour\n");
+                    jobRetries++;
                 }
             }
         } else {
-            afternoonJobRun = false;  // Reset at midnight
-            afternoonRetries = 0;
+            // Reset at midnight for next day
+            dailyJobRun = false;
+            jobRetries = 0;
         }
     }
     
@@ -960,7 +924,7 @@ void loadConfig() {
     config.max_periods = preferences.getInt("max_periods", 4);
     config.max_period_hours = preferences.getFloat("max_period_h", 6.0);
     config.min_gap_hours = preferences.getFloat("min_gap_h", 0.0);
-    config.schedule_hour = preferences.getInt("sched_hour", 16);
+    config.schedule_hour = preferences.getInt("sched_hour", 15);
     config.schedule_minute = preferences.getInt("sched_min", 0);
     config.led_brightness = preferences.getInt("led_bright", 50);
     
