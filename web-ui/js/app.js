@@ -210,7 +210,7 @@ function updateTelemetryDisplay() {
     updateField('tep5', data.tep5, '°C');
     updateField('tep6', data.tep6, '°C');
     updateField('tep7', data.tep7, '°C');
-    updateField('tep8', data.tep8, '°C');
+    updateThermometer('tep8', data.tep8);
     updateField('tep9', data.tep9, '°C');
     
     // Update power with visual indicator
@@ -230,6 +230,23 @@ function updateField(fieldId, value, unit = '') {
     const el = document.getElementById(`${fieldId}-value`);
     if (el) {
         el.textContent = value != null ? `${value.toFixed(1)}${unit}` : '--';
+    }
+}
+
+function updateThermometer(fieldId, value) {
+    const el = document.getElementById(`${fieldId}-value`);
+    const mercuryEl = document.getElementById(`${fieldId}-mercury`);
+    
+    if (el) {
+        el.textContent = value != null ? `${value.toFixed(1)}°C` : '--';
+    }
+    
+    if (mercuryEl && value != null) {
+        // Map temperature to height: -30°C = 0%, +30°C = 100%
+        const minTemp = -30;
+        const maxTemp = 30;
+        const percentage = Math.max(0, Math.min(100, ((value - minTemp) / (maxTemp - minTemp)) * 100));
+        mercuryEl.style.height = `${percentage}%`;
     }
 }
 

@@ -339,6 +339,85 @@ h1 {
     box-shadow: 0 0 8px #ef4444;
 }
 
+/* Thermometer */
+.thermometer-container {
+    display: flex;
+    justify-content: center;
+    margin: 15px 0;
+}
+
+.thermometer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 180px;
+}
+
+.thermometer-scale {
+    position: absolute;
+    left: -35px;
+    top: 0;
+    height: 150px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.scale-mark {
+    position: relative;
+    font-size: 10px;
+    color: #9fb2d4;
+    height: 1px;
+}
+
+.scale-mark span {
+    position: absolute;
+    right: 8px;
+    top: -6px;
+}
+
+.scale-mark::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 5px;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.3);
+}
+
+.thermometer-tube {
+    width: 16px;
+    height: 150px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 2px solid rgba(0, 217, 255, 0.3);
+    border-radius: 8px 8px 0 0;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+}
+
+.thermometer-mercury {
+    width: 100%;
+    background: linear-gradient(180deg, #ef4444 0%, #f97316 30%, #eab308 50%, #22c55e 70%, #06b6d4 100%);
+    border-radius: 0 0 6px 6px;
+    transition: height 0.5s ease;
+    height: 50%;
+}
+
+.thermometer-bulb {
+    width: 30px;
+    height: 30px;
+    background: radial-gradient(circle, #ef4444 0%, #dc2626 100%);
+    border-radius: 50%;
+    border: 2px solid rgba(0, 217, 255, 0.3);
+    margin-top: -2px;
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
+}
+
 /* Status Cards */
 .status-card {
     background: rgba(255, 255, 255, 0.05);
