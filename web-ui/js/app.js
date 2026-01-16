@@ -907,16 +907,16 @@ async function initDashboard() {
 
 // Landscape mode toggle for controls
 function initLandscapeToggle() {
-    const toggle = document.getElementById('landscape-toggle');
-    if (!toggle) return;
+    const toggles = document.querySelectorAll('.landscape-toggle');
+    if (!toggles.length) return;
     
-    // Hide toggle by default (only visible in landscape)
-    toggle.style.display = 'none';
+    // Hide toggles by default (only visible in landscape)
+    toggles.forEach(toggle => toggle.style.display = 'none');
     
     // Check if in landscape mode
     function checkOrientation() {
         const isLandscape = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
-        toggle.style.display = isLandscape ? 'block' : 'none';
+        toggles.forEach(toggle => toggle.style.display = isLandscape ? 'block' : 'none');
         
         // Hide controls when switching back to portrait
         if (!isLandscape) {
@@ -931,24 +931,39 @@ function initLandscapeToggle() {
     window.addEventListener('orientationchange', checkOrientation);
     
     // Toggle controls visibility
-    toggle.addEventListener('click', () => {
-        const legend = document.getElementById('chart-legend');
-        const controls = document.querySelector('.chart-controls-bottom');
-        const scheduleLegend = document.getElementById('schedule-legend');
-        
-        // Toggle all controls
-        [legend, controls, scheduleLegend].forEach(el => {
-            if (el) {
-                el.classList.toggle('visible');
+    toggles.forEach(toggle => {
+        toggle.addEventListener('click', () => {
+            const target = toggle.dataset.target;
+            
+            if (target === 'history') {
+                const legend = document.getElementById('chart-legend');
+                const controls = document.querySelector('.chart-controls-bottom');
+                
+                [legend, controls].forEach(el => {
+                    if (el) el.classList.toggle('visible');
+                });
+                
+                // Rotate arrow
+                if (legend && legend.classList.contains('visible')) {
+                    toggle.innerHTML = '&#9660;'; // Down arrow
+                } else {
+                    toggle.innerHTML = '&#9650;'; // Up arrow
+                }
+            } else if (target === 'price') {
+                const scheduleLegend = document.getElementById('schedule-legend');
+                
+                if (scheduleLegend) {
+                    scheduleLegend.classList.toggle('visible');
+                    
+                    // Rotate arrow
+                    if (scheduleLegend.classList.contains('visible')) {
+                        toggle.innerHTML = '&#9660;'; // Down arrow
+                    } else {
+                        toggle.innerHTML = '&#9650;'; // Up arrow
+                    }
+                }
             }
         });
-        
-        // Rotate arrow
-        if (legend && legend.classList.contains('visible')) {
-            toggle.innerHTML = '&#9660;'; // Down arrow
-        } else {
-            toggle.innerHTML = '&#9650;'; // Up arrow
-        }
     });
 }
 
