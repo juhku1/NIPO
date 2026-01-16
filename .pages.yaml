@@ -1,0 +1,9 @@
+# Cloudflare Pages configuration
+# Serves static files from web-ui/ directory
+
+build:
+  command: ""
+  output_directory: web-ui
+  root_directory: .
+
+# No build needed - pure static HTML/CSS/JS
