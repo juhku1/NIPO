@@ -3,7 +3,7 @@
 
 build:
   command: ""
-  output_directory: .
+  output_directory: web-ui
   root_directory: .
 
 # No build needed - pure static HTML/CSS/JS
