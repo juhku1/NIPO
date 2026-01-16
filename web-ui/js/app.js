@@ -130,21 +130,24 @@ updateClock();
 async function fetchLatestTelemetry() {
     try {
         console.log('[TELEMETRY] Fetching from API...');
-        // Fetch more entries to find one with status data (not just temperature-interval)
         const response = await fetch(`${API_BASE}/telemetry?limit=10`);
         const data = await response.json();
         console.log('[TELEMETRY] Received:', data);
         
         if (data.entries && data.entries.length > 0) {
-            // Find first entry with status data (snapshot or status-interval)
-            latestTelemetry = data.entries.find(e => 
-                e.reason === 'snapshot' || 
-                e.reason === 'status-interval' ||
-                e.tep2 != null || 
-                e.pwr != null
-            ) || data.entries[0]; // Fallback to first entry
+            // Merge latest values from different entry types
+            latestTelemetry = {};
             
-            console.log('[TELEMETRY] Latest entry:', latestTelemetry);
+            for (const entry of data.entries) {
+                // Copy all non-null values from this entry
+                for (const key of Object.keys(entry)) {
+                    if (entry[key] != null && latestTelemetry[key] == null) {
+                        latestTelemetry[key] = entry[key];
+                    }
+                }
+            }
+            
+            console.log('[TELEMETRY] Merged latest values:', latestTelemetry);
             updateTelemetryDisplay();
             updateConnectionStatus();
         } else {
