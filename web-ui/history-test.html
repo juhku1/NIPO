@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NIPO - Historia (testi)</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #0b1220;
+      color: #e2e8f0;
+    }
+    .card {
+      max-width: 1100px;
+      margin: 0 auto;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0 0 12px; color: #94a3b8; }
+    #status { margin: 10px 0 6px; color: #38bdf8; font-size: 14px; }
+    .chart-wrap { position: relative; height: 420px; margin-top: 12px; }
+    button {
+      background: #0ea5e9;
+      color: #0b1220;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.35);
+    }
+    button:hover { background: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Historia (testi)</h1>
+    <p>Piirtää historian suoraan API:sta, ei muita UI-osia.</p>
+    <div id="status">Valmis hakemaan dataa.</div>
+    <button id="reload">Päivitä</button>
+    <div class="chart-wrap">
+      <canvas id="history-chart"></canvas>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script>
+    const API_BASE = 'https://telemetri-api.juhku1.workers.dev/api';
+    let chart = null;
+
+    async function fetchHistory(limit = 200) {
+      const statusEl = document.getElementById('status');
+      statusEl.textContent = 'Haetaan dataa...';
+      try {
+        const res = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
+        const textStatus = `HTTP ${res.status}`;
+        const data = await res.json();
+        const entries = (data.entries || []).reverse();
+        statusEl.textContent = `${textStatus}, rivejä ${entries.length}`;
+        render(entries);
+      } catch (err) {
+        statusEl.textContent = `Virhe: ${err.message}`;
+        console.error(err);
+      }
+    }
+
+    function render(entries) {
+      const ctx = document.getElementById('history-chart');
+      if (!ctx || entries.length === 0) {
+        document.getElementById('status').textContent = 'Ei dataa';
+        return;
+      }
+
+      const labels = entries.map(e => new Date(e.timestamp * 1000));
+      const get = (e, key) => e[key] ?? e.status?.[key] ?? null;
+      const tep2 = entries.map(e => get(e, 'tep2'));
+      const tep8 = entries.map(e => get(e, 'tep8'));
+      const pwr = entries.map(e => get(e, 'pwr'));
+
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Lähtevä vesi (tep2)', data: tep2, borderColor: '#ef4444', tension: 0.2, spanGaps: true },
+            { label: 'Ulkolämpö (tep8)', data: tep8, borderColor: '#06b6d4', tension: 0.2, spanGaps: true },
+            { label: 'Teho (%)', data: pwr, borderColor: '#eab308', tension: 0.2, spanGaps: true, yAxisID: 'y1' }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { type: 'time', time: { unit: 'hour' }, ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(255,255,255,0.1)' } },
+            y: { title: { display: true, text: '°C', color: '#e2e8f0' }, ticks: { color: '#e2e8f0' }, grid: { color: 'rgba(255,255,255,0.1)' } },
+            y1: { position: 'right', title: { display: true, text: '%', color: '#e2e8f0' }, ticks: { color: '#e2e8f0' }, grid: { drawOnChartArea: false } }
+          },
+          plugins: { legend: { labels: { color: '#e2e8f0' } } }
+        }
+      });
+    }
+
+    document.getElementById('reload').addEventListener('click', () => fetchHistory(200));
+    fetchHistory(200);
+  </script>
+</body>
+</html>
