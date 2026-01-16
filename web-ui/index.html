@@ -73,13 +73,17 @@
             
             <div id="telemetry-container" class="telemetry-grid">
                 <!-- Temperature sensors -->
-                <div class="telemetry-card" data-field="tep1">
+                <div class="telemetry-card primary-row" data-field="tep1">
                     <div class="telemetry-label">Lämmönvaihdin</div>
                     <div class="telemetry-value" id="tep1-value">--</div>
                 </div>
-                <div class="telemetry-card" data-field="tep2">
+                <div class="telemetry-card primary-row" data-field="tep2">
                     <div class="telemetry-label">Lähtevä vesi</div>
                     <div class="telemetry-value" id="tep2-value">--</div>
+                </div>
+                <div class="telemetry-card primary-row" data-field="tep9">
+                    <div class="telemetry-label">Pyyntikäyrä</div>
+                    <div class="telemetry-value" id="tep9-value">--</div>
                 </div>
                 <div class="telemetry-card" data-field="tep3">
                     <div class="telemetry-label">Varalla</div>
@@ -117,23 +121,16 @@
                             <div class="thermometer-tube">
                                 <div class="thermometer-mercury" id="tep8-mercury"></div>
                             </div>
-                            <div class="thermometer-bulb"></div>
+                            <div class="thermometer-bulb" id="tep8-bulb"></div>
                         </div>
                     </div>
                     <div class="telemetry-value" id="tep8-value">--</div>
-                </div>
-                <div class="telemetry-card" data-field="tep9">
-                    <div class="telemetry-label">Pyyntikäyrä</div>
-                    <div class="telemetry-value" id="tep9-value">--</div>
                 </div>
                 
                 <!-- Power and status -->
                 <div class="telemetry-card" data-field="pwr">
                     <div class="telemetry-label">Tehokuorma</div>
                     <div class="telemetry-value" id="pwr-value">--</div>
-                    <div class="power-bar-container">
-                        <div class="power-bar" id="pwr-bar"></div>
-                    </div>
                     <div class="power-leds" id="pwr-leds">
                         <div class="power-led"></div>
                         <div class="power-led"></div>

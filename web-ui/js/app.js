@@ -236,6 +236,7 @@ function updateField(fieldId, value, unit = '') {
 function updateThermometer(fieldId, value) {
     const el = document.getElementById(`${fieldId}-value`);
     const mercuryEl = document.getElementById(`${fieldId}-mercury`);
+    const bulbEl = document.getElementById(`${fieldId}-bulb`);
     
     if (el) {
         el.textContent = value != null ? `${value.toFixed(1)}°C` : '--';
@@ -252,24 +253,27 @@ function updateThermometer(fieldId, value) {
         if (value < 0) {
             mercuryEl.classList.add('cold');
             mercuryEl.classList.remove('warm');
+            if (bulbEl) {
+                bulbEl.classList.add('cold');
+                bulbEl.classList.remove('warm');
+            }
         } else {
             mercuryEl.classList.add('warm');
             mercuryEl.classList.remove('cold');
+            if (bulbEl) {
+                bulbEl.classList.add('warm');
+                bulbEl.classList.remove('cold');
+            }
         }
     }
 }
 
 function updatePowerField(fieldId, value) {
     const el = document.getElementById(`${fieldId}-value`);
-    const barEl = document.getElementById(`${fieldId}-bar`);
     const ledsEl = document.getElementById(`${fieldId}-leds`);
     
     if (el) {
         el.textContent = value != null ? `${value.toFixed(1)}%` : '--';
-    }
-    
-    if (barEl && value != null) {
-        barEl.style.width = `${value}%`;
     }
     
     if (ledsEl && value != null) {
