@@ -397,12 +397,11 @@ h1 {
 
 /* Custom Legend */
 .chart-legend {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     gap: 10px;
     margin-top: 15px;
     margin-bottom: 10px;
-    justify-content: center;
 }
 
 .legend-item {
