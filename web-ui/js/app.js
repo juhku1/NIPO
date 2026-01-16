@@ -801,12 +801,6 @@ function showNoPriceData(date) {
         `;
     }
 }
-            renderPriceChart(data.prices);
-        }
-    } catch (error) {
-        console.error('Prices fetch error:', error);
-    }
-}
 
 async function fetchSchedules(dateStr = null) {
     try {
