@@ -1000,13 +1000,13 @@ function initLandscapeToggle() {
                     }
                 }
             } else if (target === 'price') {
-                const scheduleLegend = document.getElementById('schedule-legend');
+                const wrapper = document.getElementById('price-controls-wrapper');
                 
-                if (scheduleLegend) {
-                    scheduleLegend.classList.toggle('visible');
+                if (wrapper) {
+                    wrapper.classList.toggle('visible');
                     
                     // Rotate arrow
-                    if (scheduleLegend.classList.contains('visible')) {
+                    if (wrapper.classList.contains('visible')) {
                         toggle.innerHTML = '&#9660;'; // Down arrow
                     } else {
                         toggle.innerHTML = '&#9650;'; // Up arrow

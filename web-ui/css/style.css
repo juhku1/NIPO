@@ -772,6 +772,23 @@ h1 {
         transform: none;
     }
     
+    .landscape-controls-wrapper .price-date-nav {
+        position: static;
+        background: transparent;
+        padding: 0;
+        margin: 10px 0;
+        transform: none;
+    }
+    
+    .landscape-controls-wrapper #schedule-legend {
+        position: static;
+        background: transparent;
+        padding: 0;
+        margin: 10px 0;
+        transform: none;
+        max-height: none;
+    }
+    
     .landscape-toggle {
         display: block;
         position: fixed;
@@ -800,24 +817,5 @@ h1 {
     
     .legend-label {
         font-size: 0.9em;
-    }
-    
-    #schedule-legend {
-        font-size: 0.75em;
-        padding: 5px;
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        background: rgba(26, 26, 46, 0.98);
-        transform: translateY(100%);
-        transition: transform 0.3s ease;
-        z-index: 100;
-        max-height: 50vh;
-        overflow-y: auto;
-    }
-    
-    #schedule-legend.visible {
-        transform: translateY(0);
     }
 }
