@@ -93,7 +93,7 @@ function updateTelemetryDisplay() {
     if (tep8El) tep8El.textContent = 
         status.tep8 != null ? `${status.tep8.toFixed(1)}°C` : '--';
     if (pwrEl) pwrEl.textContent = 
-        status.pwr != null ? `${status.pwr.toFixed(0)}W` : '--';
+        status.pwr != null ? `${status.pwr.toFixed(1)}%` : '--';
     
     // Mode display
     const modeText = getModeText(status);
@@ -422,7 +422,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Tehokuorma (W)',
+            label: 'Tehokuorma (%)',
             data: entries.map(e => getField(e, 'pwr')),
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',

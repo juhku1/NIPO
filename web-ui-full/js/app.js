@@ -383,7 +383,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Tehokuorma (W)',
+            label: 'Tehokuorma (%)',
             data: entries.map(e => getField(e, 'pwr')),
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
