@@ -408,7 +408,20 @@ void setup() {
             Serial.println("\n🔄 Running scheduled job on startup...");
             logActivity("Boot job: fetching prices and optimizing");
             runScheduledJob();
-            Serial.println("✓ Boot job completed");
+            
+            // Verify job succeeded by checking if we got tomorrow's prices
+            char tomorrow[11];
+            time_t tomorrow_t = now + 86400;
+            struct tm* tomorrow_info = localtime(&tomorrow_t);
+            strftime(tomorrow, sizeof(tomorrow), "%Y-%m-%d", tomorrow_info);
+            auto tomorrowPrices = priceAPI.getPricesForDay(tomorrow);
+            
+            if (!tomorrowPrices.empty() && tomorrowPrices.size() >= 40) {
+                Serial.printf("✅ Boot job successful! Tomorrow's prices available (%d entries)\n", tomorrowPrices.size());
+            } else {
+                Serial.printf("⚠️  Boot job completed but tomorrow's prices incomplete (%d entries)\n", tomorrowPrices.size());
+                Serial.println("   Scheduled job will retry hourly starting at 15:00");
+            }
         }
         
         // Send initial telemetry to Cloudflare for debugging
@@ -3231,6 +3244,7 @@ void runScheduledJob() {
     Serial.println("┌──────────────────────────────────────────────────────────────┐");
     Serial.println("│ STEP 1/3: FETCHING NORDPOOL ELECTRICITY PRICES              │");
     Serial.println("└──────────────────────────────────────────────────────────────┘");
+    Serial.printf("[DEBUG] Free heap before fetch: %d KB\n", ESP.getFreeHeap() / 1024);
     
     bool fetchSuccess = false;
     for (int attempt = 1; attempt <= 2; attempt++) {
@@ -3239,7 +3253,9 @@ void runScheduledJob() {
             delay(5000);  // Wait 5s before retry
         }
         
+        Serial.printf("[DEBUG] Starting fetchPrices() - attempt %d\n", attempt);
         fetchPrices();
+        Serial.printf("[DEBUG] fetchPrices() completed - attempt %d\n", attempt);
         
         // Check if we got enough data
         char today[11];
@@ -3263,15 +3279,21 @@ void runScheduledJob() {
     Serial.println("\n┌──────────────────────────────────────────────────────────────┐");
     Serial.println("│ STEP 2/3: OPTIMIZING HEATING PERIODS                        │");
     Serial.println("└──────────────────────────────────────────────────────────────┘");
+    Serial.printf("[DEBUG] Free heap before optimize: %d KB\n", ESP.getFreeHeap() / 1024);
     esp_task_wdt_reset();  // Reset watchdog before optimization
+    Serial.printf("[DEBUG] Starting optimizePeriods()...\n");
     optimizePeriods();
+    Serial.printf("[DEBUG] optimizePeriods() completed\n");
     
     // Step 3: Update device
     Serial.println("\n┌──────────────────────────────────────────────────────────────┐");
     Serial.println("│ STEP 3/3: UPDATING HEAT PUMP TIMER                          │");
     Serial.println("└──────────────────────────────────────────────────────────────┘");
+    Serial.printf("[DEBUG] Free heap before device update: %d KB\n", ESP.getFreeHeap() / 1024);
     esp_task_wdt_reset();  // Reset watchdog before device update
+    Serial.printf("[DEBUG] Starting updateDeviceTimer()...\n");
     updateDeviceTimer();
+    Serial.printf("[DEBUG] updateDeviceTimer() completed\n");
     
     Serial.println("\n╔══════════════════════════════════════════════════════════════╗");
     Serial.println("║              JOB COMPLETED SUCCESSFULLY                      ║");
@@ -3341,9 +3363,11 @@ void fetchPrices() {
     strcat(dayAfterEnd, tzFormatted);
     
     Serial.printf("   └─ Fetching TODAY: %s to %s\n", todayStart, todayEnd);
+    Serial.printf("[DEBUG] About to call priceAPI.fetchPrices for TODAY\n");
     
     esp_task_wdt_reset();  // Reset watchdog before HTTP request
     bool successToday = priceAPI.fetchPrices(todayStart, todayEnd);
+    Serial.printf("[DEBUG] priceAPI.fetchPrices for TODAY returned: %s\n", successToday ? "true" : "false");
     
     if (successToday) {
         Serial.println("   ✅ Today's prices fetched successfully!");
@@ -3353,10 +3377,12 @@ void fetchPrices() {
     
     // Fetch TOMORROW prices (only after 15:00 when they're available)
     Serial.printf("   └─ Fetching TOMORROW: %s to %s\n", tomorrowStart, tomorrowEnd);
+    Serial.printf("[DEBUG] About to call priceAPI.fetchPrices for TOMORROW\n");
     
     esp_task_wdt_reset();  // Reset watchdog before next HTTP request
     
     bool successTomorrow = priceAPI.fetchPrices(tomorrowStart, tomorrowEnd);
+    Serial.printf("[DEBUG] priceAPI.fetchPrices for TOMORROW returned: %s\n", successTomorrow ? "true" : "false");
     
     if (successTomorrow) {
         Serial.println("   ✅ Tomorrow's prices fetched successfully!");
@@ -3366,8 +3392,10 @@ void fetchPrices() {
     
     // Fetch DAY AFTER TOMORROW prices
     Serial.printf("   └─ Fetching DAY AFTER TOMORROW: %s to %s\n", dayAfterStart, dayAfterEnd);
+    Serial.printf("[DEBUG] About to call priceAPI.fetchPrices for DAY AFTER\n");
     
     bool successDayAfter = priceAPI.fetchPrices(dayAfterStart, dayAfterEnd);
+    Serial.printf("[DEBUG] priceAPI.fetchPrices for DAY AFTER returned: %s\n", successDayAfter ? "true" : "false");
     
     if (successDayAfter) {
         Serial.println("   ✅ Day after tomorrow's prices fetched successfully!");
@@ -3377,12 +3405,16 @@ void fetchPrices() {
     
     // Show summary
     if (successToday || successTomorrow || successDayAfter) {
+        Serial.printf("[DEBUG] At least one fetch succeeded, getting cached prices...\n");
         auto devicePrices = priceAPI.getAllPrices();      // 30min for device
         auto rawPrices = priceAPI.getAllRawPrices();      // 15min for cloud
         Serial.printf("   ✅ SUCCESS! Downloaded prices for %d day(s)\n", devicePrices.size());
+        Serial.printf("[DEBUG] Raw prices cache has %d day(s)\n", rawPrices.size());
         
         // Push raw 15min data to Cloudflare immediately after fetch
+        Serial.printf("[DEBUG] About to push prices to Cloudflare...\n");
         pushPricesToCloudflare(rawPrices);
+        Serial.printf("[DEBUG] Push to Cloudflare completed\n");
         
         // Show summary for each day (device view)
         for (const auto& dayEntry : devicePrices) {
