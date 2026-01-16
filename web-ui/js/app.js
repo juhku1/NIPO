@@ -900,6 +900,56 @@ async function initDashboard() {
         savePreferences();
         fetchTelemetryHistory(currentTimeRange);
     });
+    
+    // Landscape controls toggle
+    initLandscapeToggle();
+}
+
+// Landscape mode toggle for controls
+function initLandscapeToggle() {
+    const toggle = document.getElementById('landscape-toggle');
+    if (!toggle) return;
+    
+    // Hide toggle by default (only visible in landscape)
+    toggle.style.display = 'none';
+    
+    // Check if in landscape mode
+    function checkOrientation() {
+        const isLandscape = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
+        toggle.style.display = isLandscape ? 'block' : 'none';
+        
+        // Hide controls when switching back to portrait
+        if (!isLandscape) {
+            document.querySelectorAll('.chart-legend, .chart-controls-bottom, #schedule-legend').forEach(el => {
+                el.classList.remove('visible');
+            });
+        }
+    }
+    
+    checkOrientation();
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+    
+    // Toggle controls visibility
+    toggle.addEventListener('click', () => {
+        const legend = document.getElementById('chart-legend');
+        const controls = document.querySelector('.chart-controls-bottom');
+        const scheduleLegend = document.getElementById('schedule-legend');
+        
+        // Toggle all controls
+        [legend, controls, scheduleLegend].forEach(el => {
+            if (el) {
+                el.classList.toggle('visible');
+            }
+        });
+        
+        // Rotate arrow
+        if (legend && legend.classList.contains('visible')) {
+            toggle.innerHTML = '&#9660;'; // Down arrow
+        } else {
+            toggle.innerHTML = '&#9650;'; // Up arrow
+        }
+    });
 }
 
 // Start when DOM is ready

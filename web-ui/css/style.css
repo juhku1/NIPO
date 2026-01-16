@@ -442,6 +442,11 @@ h1 {
     text-align: center;
 }
 
+/* Landscape toggle (hidden by default, shown in landscape via JS) */
+.landscape-toggle {
+    display: none;
+}
+
 .reset-zoom-btn {
     padding: 10px 16px;
     background: rgba(0, 217, 255, 0.2);
@@ -687,6 +692,59 @@ h1 {
     .chart-legend {
         gap: 5px;
         margin: 5px 0;
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: rgba(26, 26, 46, 0.98);
+        padding: 10px;
+        transform: translateY(100%);
+        transition: transform 0.3s ease;
+        z-index: 100;
+        max-height: 50vh;
+        overflow-y: auto;
+    }
+    
+    .chart-legend.visible {
+        transform: translateY(0);
+    }
+    
+    .landscape-toggle {
+        display: block;
+        position: fixed;
+        bottom: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0, 217, 255, 0.8);
+        color: #fff;
+        padding: 8px 24px;
+        border-radius: 12px 12px 0 0;
+        cursor: pointer;
+        z-index: 101;
+        font-size: 1.2em;
+        user-select: none;
+        transition: background 0.2s;
+    }
+    
+    .landscape-toggle:active {
+        background: rgba(0, 217, 255, 1);
+    }
+    
+    .chart-controls-bottom {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: rgba(26, 26, 46, 0.98);
+        padding: 10px;
+        margin: 0;
+        transform: translateY(100%);
+        transition: transform 0.3s ease;
+        z-index: 100;
+    }
+    
+    .chart-controls-bottom.visible {
+        transform: translateY(0);
     }
     
     .legend-item {
@@ -698,26 +756,22 @@ h1 {
         font-size: 0.9em;
     }
     
-    .chart-controls-bottom {
-        padding: 5px;
-        gap: 8px;
-        margin-top: 5px;
-    }
-    
-    .time-range-btn {
-        padding: 6px 12px;
-        font-size: 0.85em;
-        min-height: 32px;
-    }
-    
-    .reset-zoom-btn {
-        padding: 6px 12px;
-        font-size: 0.85em;
-        min-height: 32px;
-    }
-    
     #schedule-legend {
         font-size: 0.75em;
         padding: 5px;
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: rgba(26, 26, 46, 0.98);
+        transform: translateY(100%);
+        transition: transform 0.3s ease;
+        z-index: 100;
+        max-height: 50vh;
+        overflow-y: auto;
+    }
+    
+    #schedule-legend.visible {
+        transform: translateY(0);
     }
 }
