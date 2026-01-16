@@ -14,14 +14,61 @@ const savedPrefs = JSON.parse(localStorage.getItem('nipo_chart_prefs') || '{}');
 let currentTimeRange = savedPrefs.timeRange || 24; // Default 24 hours
 let hiddenDatasets = savedPrefs.hiddenDatasets || []; // Array of hidden dataset labels
 
+// Tab state
+let currentTab = 0;
+
 // Save preferences to localStorage
 function savePreferences() {
     localStorage.setItem('nipo_chart_prefs', JSON.stringify({
         timeRange: currentTimeRange,
         hiddenDatasets: hiddenDatasets,
         hideZeros: document.getElementById('hide-zeros')?.checked ?? true,
-        selectedDate: selectedDate.toISOString()
+        selectedDate: selectedDate.toISOString(),
+        currentTab: currentTab
     }));
+}
+
+// Initialize tabs
+function initTabs() {
+    const wrapper = document.querySelector('.tabs-wrapper');
+    const dots = document.querySelectorAll('.tab-dot');
+    
+    // Restore saved tab
+    if (savedPrefs.currentTab !== undefined) {
+        currentTab = savedPrefs.currentTab;
+        wrapper.scrollLeft = currentTab * wrapper.offsetWidth;
+        updateTabIndicators();
+    }
+    
+    // Handle scroll events
+    wrapper.addEventListener('scroll', () => {
+        const scrollLeft = wrapper.scrollLeft;
+        const pageWidth = wrapper.offsetWidth;
+        const newTab = Math.round(scrollLeft / pageWidth);
+        
+        if (newTab !== currentTab) {
+            currentTab = newTab;
+            updateTabIndicators();
+            savePreferences();
+        }
+    });
+    
+    // Click dots to switch tabs
+    dots.forEach((dot, index) => {
+        dot.addEventListener('click', () => {
+            currentTab = index;
+            wrapper.scrollLeft = index * wrapper.offsetWidth;
+            updateTabIndicators();
+            savePreferences();
+        });
+    });
+}
+
+function updateTabIndicators() {
+    const dots = document.querySelectorAll('.tab-dot');
+    dots.forEach((dot, index) => {
+        dot.classList.toggle('active', index === currentTab);
+    });
 }
 
 // Update clock
@@ -655,6 +702,10 @@ async function initDashboard() {
     
     await fetchTelemetryHistory(currentTimeRange);
     console.log('[INIT] Telemetry history fetched');
+    
+    // Initialize tabs
+    initTabs();
+    console.log('[INIT] Tabs initialized');
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {

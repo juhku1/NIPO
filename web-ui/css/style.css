@@ -55,7 +55,7 @@ h1 {
     padding: 15px;
     background: rgba(255, 255, 255, 0.05);
     border-radius: 10px;
-    margin-bottom: 30px;
+    margin-bottom: 20px;
 }
 
 #current-time {
@@ -80,13 +80,53 @@ h1 {
     color: #ef4444;
 }
 
-/* Tab Navigation */
-.tab-navigation {
+/* Tab Indicators */
+.tab-indicators {
     display: flex;
-    gap: 10px;
-    margin-bottom: 30px;
-    border-bottom: 2px solid rgba(255, 255, 255, 0.1);
-    padding-bottom: 0;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.tab-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.tab-dot.active {
+    background: #00d9ff;
+    width: 30px;
+    border-radius: 5px;
+}
+
+/* Swipeable Tabs */
+.tabs-wrapper {
+    display: flex;
+    overflow-x: scroll;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; /* Firefox */
+    -ms-overflow-style: none; /* IE/Edge */
+}
+
+.tabs-wrapper::-webkit-scrollbar {
+    display: none; /* Chrome/Safari */
+}
+
+.tab-page {
+    min-width: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+/* Old tab navigation - remove */
+.tab-navigation {
+    display: none;
 }
 
 .tab-btn {
