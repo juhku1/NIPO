@@ -3270,12 +3270,14 @@ void runScheduledJob() {
     Serial.println("\n┌──────────────────────────────────────────────────────────────┐");
     Serial.println("│ STEP 2/3: OPTIMIZING HEATING PERIODS                        │");
     Serial.println("└──────────────────────────────────────────────────────────────┘");
+    esp_task_wdt_reset();  // Reset watchdog before optimization
     optimizePeriods();
     
     // Step 3: Update device
     Serial.println("\n┌──────────────────────────────────────────────────────────────┐");
     Serial.println("│ STEP 3/3: UPDATING HEAT PUMP TIMER                          │");
     Serial.println("└──────────────────────────────────────────────────────────────┘");
+    esp_task_wdt_reset();  // Reset watchdog before device update
     updateDeviceTimer();
     
     Serial.println("\n╔══════════════════════════════════════════════════════════════╗");
@@ -3347,6 +3349,7 @@ void fetchPrices() {
     
     Serial.printf("   └─ Fetching TODAY: %s to %s\n", todayStart, todayEnd);
     
+    esp_task_wdt_reset();  // Reset watchdog before HTTP request
     bool successToday = priceAPI.fetchPrices(todayStart, todayEnd);
     
     if (successToday) {
@@ -3357,6 +3360,8 @@ void fetchPrices() {
     
     // Fetch TOMORROW prices (only after 15:00 when they're available)
     Serial.printf("   └─ Fetching TOMORROW: %s to %s\n", tomorrowStart, tomorrowEnd);
+    
+    esp_task_wdt_reset();  // Reset watchdog before next HTTP request
     
     bool successTomorrow = priceAPI.fetchPrices(tomorrowStart, tomorrowEnd);
     
