@@ -340,8 +340,21 @@ async function fetchTelemetryHistory(hours = 24) {
         console.log(`[HISTORY] Received ${data.entries?.length || 0} entries`);
         
         if (data.entries && data.entries.length > 0) {
-            console.log(`[HISTORY] Rendering chart with ${data.entries.length} entries`);
-            renderHistoryChart(data.entries.reverse(), hours); // Oldest first
+            // Filter out invalid timestamps (older than 30 days or in the future)
+            const now = Math.floor(Date.now() / 1000);
+            const thirtyDaysAgo = now - (30 * 24 * 60 * 60);
+            const validEntries = data.entries.filter(e => 
+                e.timestamp >= thirtyDaysAgo && e.timestamp <= now
+            );
+            
+            console.log(`[HISTORY] Filtered to ${validEntries.length} valid entries (removed ${data.entries.length - validEntries.length} invalid)`);
+            
+            if (validEntries.length > 0) {
+                console.log(`[HISTORY] Rendering chart with ${validEntries.length} entries`);
+                renderHistoryChart(validEntries.reverse(), hours); // Oldest first
+            } else {
+                console.warn('[HISTORY] No valid entries after filtering');
+            }
         } else {
             console.warn('[HISTORY] No entries received');
         }
