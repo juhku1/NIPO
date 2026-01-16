@@ -382,15 +382,81 @@ h1 {
     flex-wrap: wrap;
 }
 
+/* Chart controls at bottom */
+.chart-controls-bottom {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 15px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+/* Custom Legend */
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 15px;
+    margin-bottom: 10px;
+    justify-content: center;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 2px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    min-height: 44px;
+    user-select: none;
+}
+
+.legend-item:hover {
+    background: rgba(255, 255, 255, 0.12);
+    transform: translateY(-2px);
+}
+
+.legend-item.active {
+    border-color: currentColor;
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.legend-item.inactive {
+    opacity: 0.4;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.legend-color {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+
+.legend-label {
+    font-size: 0.9em;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .reset-zoom-btn {
-    padding: 6px 12px;
+    padding: 10px 16px;
     background: rgba(0, 217, 255, 0.2);
     border: 1px solid #00d9ff;
     border-radius: 6px;
     color: #00d9ff;
-    font-size: 0.85em;
+    font-size: 0.9em;
     cursor: pointer;
     transition: all 0.2s;
+    min-height: 44px;
 }
 
 .reset-zoom-btn:hover {

@@ -697,27 +697,7 @@ function renderHistoryChart(entries, hours = 24) {
                     annotations: annotations
                 },
                 legend: {
-                    labels: {
-                        color: '#fff'
-                    },
-                    onClick: (e, legendItem, legend) => {
-                        const index = legendItem.datasetIndex;
-                        const chart = legend.chart;
-                        const meta = chart.getDatasetMeta(index);
-                        meta.hidden = !meta.hidden;
-                        chart.update();
-                        
-                        // Save hidden state to preferences
-                        const datasetLabel = chart.data.datasets[index].label;
-                        if (meta.hidden) {
-                            if (!hiddenDatasets.includes(datasetLabel)) {
-                                hiddenDatasets.push(datasetLabel);
-                            }
-                        } else {
-                            hiddenDatasets = hiddenDatasets.filter(l => l !== datasetLabel);
-                        }
-                        savePreferences();
-                    }
+                    display: false // Hide default legend, use custom HTML legend
                 },
                 zoom: {
                     zoom: {
@@ -791,9 +771,62 @@ function renderHistoryChart(entries, hours = 24) {
         }
     });
     console.log('[HISTORY-RENDER] Chart created successfully');
+    
+    // Create custom legend
+    createCustomLegend(filteredDatasets);
+    
     } catch (error) {
         console.error('[HISTORY-RENDER] Chart creation error:', error);
     }
+}
+
+// Create custom HTML legend
+function createCustomLegend(datasets) {
+    const legendContainer = document.getElementById('chart-legend');
+    if (!legendContainer) return;
+    
+    legendContainer.innerHTML = '';
+    
+    datasets.forEach((dataset, index) => {
+        const legendItem = document.createElement('div');
+        legendItem.className = 'legend-item';
+        legendItem.classList.add(dataset.hidden ? 'inactive' : 'active');
+        legendItem.style.color = dataset.borderColor;
+        
+        const colorBox = document.createElement('div');
+        colorBox.className = 'legend-color';
+        colorBox.style.backgroundColor = dataset.borderColor;
+        
+        const label = document.createElement('span');
+        label.className = 'legend-label';
+        label.textContent = dataset.label;
+        
+        legendItem.appendChild(colorBox);
+        legendItem.appendChild(label);
+        
+        legendItem.addEventListener('click', () => {
+            const meta = historyChart.getDatasetMeta(index);
+            meta.hidden = !meta.hidden;
+            historyChart.update();
+            
+            // Update visual state
+            legendItem.classList.toggle('active', !meta.hidden);
+            legendItem.classList.toggle('inactive', meta.hidden);
+            
+            // Save hidden state to preferences
+            const datasetLabel = dataset.label;
+            if (meta.hidden) {
+                if (!hiddenDatasets.includes(datasetLabel)) {
+                    hiddenDatasets.push(datasetLabel);
+                }
+            } else {
+                hiddenDatasets = hiddenDatasets.filter(l => l !== datasetLabel);
+            }
+            savePreferences();
+        });
+        
+        legendContainer.appendChild(legendItem);
+    });
 }
 
 // Initialize dashboard
