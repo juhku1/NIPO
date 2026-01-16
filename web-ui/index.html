@@ -50,39 +50,52 @@
             </div>
         </div>
 
-        <!-- Price Chart Section -->
+        <!-- Tabs Navigation -->
         <div class="section">
-            <h2>💰 Sähkön hinnat + Säästöjaksot</h2>
-            <div id="price-chart-container" class="chart-container">
-                <canvas id="price-chart"></canvas>
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="optimization">💰 Optimointi</button>
+                <button class="tab-btn" data-tab="history">📈 Historia</button>
             </div>
-            <div id="schedule-legend" class="schedule-legend"></div>
-        </div>
 
-        <!-- Schedules Section - Removed, now shown in price chart -->
-
-        <!-- Telemetry History Chart -->
-        <div class="section">
-            <div class="section-header">
-                <h2 id="history-title">📈 Lämpötilahistoria (24h)</h2>
-                <div class="chart-controls">
-                    <div class="time-range-buttons">
-                        <button class="time-range-btn" data-hours="1">1h</button>
-                        <button class="time-range-btn" data-hours="6">6h</button>
-                        <button class="time-range-btn active" data-hours="24">24h</button>
-                        <button class="time-range-btn" data-hours="168">Viikko</button>
+            <!-- Optimization Tab -->
+            <div id="optimization-tab" class="tab-content active">
+                <div class="date-navigation">
+                    <button class="nav-arrow" id="prev-day" aria-label="Edellinen päivä">◀</button>
+                    <div class="date-display">
+                        <span id="current-date">--</span>
+                        <button class="today-btn" id="today-btn" title="Tänään">📅</button>
                     </div>
-                    <label class="checkbox-label">
-                        <input type="checkbox" id="hide-zeros" checked>
-                        <span>Piilota nolla-arvot</span>
-                    </label>
-                    <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset Zoom</button>
+                    <button class="nav-arrow" id="next-day" aria-label="Seuraava päivä">▶</button>
                 </div>
+                <div id="price-chart-container" class="chart-container swipeable">
+                    <canvas id="price-chart"></canvas>
+                </div>
+                <div id="schedule-legend" class="schedule-legend"></div>
             </div>
-            <div id="history-chart-container" class="chart-container">
-                <canvas id="history-chart"></canvas>
+
+            <!-- History Tab -->
+            <div id="history-tab" class="tab-content">
+                <div class="section-header">
+                    <h3 id="history-title">Lämpötilahistoria (24h)</h3>
+                    <div class="chart-controls">
+                        <div class="time-range-buttons">
+                            <button class="time-range-btn" data-hours="1">1h</button>
+                            <button class="time-range-btn" data-hours="6">6h</button>
+                            <button class="time-range-btn active" data-hours="24">24h</button>
+                            <button class="time-range-btn" data-hours="168">Viikko</button>
+                        </div>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="hide-zeros" checked>
+                            <span>Piilota nolla-arvot</span>
+                        </label>
+                        <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset</button>
+                    </div>
+                </div>
+                <div id="history-chart-container" class="chart-container">
+                    <canvas id="history-chart"></canvas>
+                </div>
+                <div class="chart-hint">💡 Zoomaa: nipistä / scroll | Panoroi: pyyhkäise | Reset: nappi</div>
             </div>
-            <div class="chart-hint">💡 Zoomaa: nipistä / scroll | Panoroi: pyyhkäise sivulle | Reset: nappi</div>
         </div>
     </div>
     

@@ -6,6 +6,9 @@ let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
 
+// Date navigation state
+let selectedDate = new Date(); // Current selected date for optimization view
+
 // Load saved preferences from localStorage
 const savedPrefs = JSON.parse(localStorage.getItem('nipo_chart_prefs') || '{}');
 let currentTimeRange = savedPrefs.timeRange || 24; // Default 24 hours
@@ -16,7 +19,8 @@ function savePreferences() {
     localStorage.setItem('nipo_chart_prefs', JSON.stringify({
         timeRange: currentTimeRange,
         hiddenDatasets: hiddenDatasets,
-        hideZeros: document.getElementById('hide-zeros')?.checked ?? true
+        hideZeros: document.getElementById('hide-zeros')?.checked ?? true,
+        selectedDate: selectedDate.toISOString()
     }));
 }
 
@@ -99,27 +103,10 @@ function updateConnectionStatus() {
 }
 
 // Fetch and display prices with schedules overlaid
-async function fetchPricesAndSchedules() {
-    try {
-        const today = new Date().toISOString().split('T')[0];
-        
-        // Fetch both prices and schedules in parallel
-        const [pricesResponse, schedulesResponse] = await Promise.all([
-            fetch(`${API_BASE}/prices?date=${today}`),
-            fetch(`${API_BASE}/schedules?date=${today}`)
-        ]);
-        
-        const pricesData = await pricesResponse.json();
-        const schedulesData = await schedulesResponse.json();
-        
-        if (pricesData.prices && pricesData.prices.length > 0) {
-            currentPrices = pricesData.prices; // Store for history chart
-            currentSchedules = schedulesData.schedules || []; // Store for history chart
-            renderPriceChartWithSchedules(pricesData.prices, currentSchedules);
-        }
-    } catch (error) {
-        console.error('Prices/schedules fetch error:', error);
-    }
+// Fetch prices and schedules - now handled by date-specific functions below
+
+function renderPriceChart(prices) {
+    renderPriceChartWithSchedules(prices, currentSchedules);
 }
 
 function renderPriceChartWithSchedules(prices, schedules) {
@@ -537,8 +524,12 @@ function renderHistoryChart(entries, hours = 24) {
 
 // Initialize dashboard
 async function initDashboard() {
+    // Initialize tabs and date navigation
+    initTabs();
+    initDateNavigation();
+    
     await fetchLatestTelemetry();
-    await fetchPricesAndSchedules();
+    await fetchPricesAndSchedulesForDate(selectedDate);
     await fetchTelemetryHistory(currentTimeRange);
     
     // Apply saved time range
@@ -573,7 +564,7 @@ async function initDashboard() {
     // Auto-refresh telemetry every 30 seconds
     setInterval(() => {
         fetchLatestTelemetry();
-        fetchPricesAndSchedules();
+        fetchPricesAndSchedulesForDate(selectedDate);
         fetchTelemetryHistory(currentTimeRange);
     }, 30000);
     
@@ -589,9 +580,163 @@ async function initDashboard() {
     });
 }
 
+// ============================================================================
+// TAB NAVIGATION
+// ============================================================================
+
+function initTabs() {
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+    
+    tabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tabName = btn.dataset.tab;
+            
+            // Remove active class from all
+            tabButtons.forEach(b => b.classList.remove('active'));
+            tabContents.forEach(c => c.classList.remove('active'));
+            
+            // Add active class to clicked
+            btn.classList.add('active');
+            document.getElementById(`${tabName}-tab`)?.classList.add('active');
+        });
+    });
+}
+
+// ============================================================================
+// DATE NAVIGATION
+// ============================================================================
+
+function formatDateDisplay(date) {
+    const weekdays = ['su', 'ma', 'ti', 'ke', 'to', 'pe', 'la'];
+    const day = weekdays[date.getDay()];
+    const dateStr = date.toLocaleDateString('fi-FI', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return `${day} ${dateStr}`;
+}
+
+function updateDateDisplay() {
+    const dateElement = document.getElementById('current-date');
+    if (dateElement) {
+        dateElement.textContent = formatDateDisplay(selectedDate);
+    }
+}
+
+function changeDate(days) {
+    selectedDate.setDate(selectedDate.getDate() + days);
+    updateDateDisplay();
+    savePreferences();
+    fetchPricesAndSchedulesForDate(selectedDate);
+}
+
+function goToToday() {
+    selectedDate = new Date();
+    updateDateDisplay();
+    savePreferences();
+    fetchPricesAndSchedulesForDate(selectedDate);
+}
+
+function fetchPricesAndSchedulesForDate(date) {
+    const dateStr = date.toISOString().split('T')[0]; // YYYY-MM-DD
+    fetchPrices(dateStr);
+    fetchSchedules(dateStr);
+}
+
+function initDateNavigation() {
+    // Load saved date or use today
+    if (savedPrefs.selectedDate) {
+        selectedDate = new Date(savedPrefs.selectedDate);
+    }
+    updateDateDisplay();
+    
+    // Previous day button
+    document.getElementById('prev-day')?.addEventListener('click', () => changeDate(-1));
+    
+    // Next day button
+    document.getElementById('next-day')?.addEventListener('click', () => changeDate(1));
+    
+    // Today button
+    document.getElementById('today-btn')?.addEventListener('click', goToToday);
+    
+    // Swipe detection
+    initSwipeDetection();
+}
+
+// ============================================================================
+// SWIPE DETECTION
+// ============================================================================
+
+function initSwipeDetection() {
+    const container = document.getElementById('price-chart-container');
+    if (!container) return;
+    
+    let touchStartX = 0;
+    let touchEndX = 0;
+    const minSwipeDistance = 50;
+    
+    container.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+    }, { passive: true });
+    
+    container.addEventListener('touchend', (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        handleSwipe();
+    }, { passive: true });
+    
+    function handleSwipe() {
+        const swipeDistance = touchEndX - touchStartX;
+        
+        if (Math.abs(swipeDistance) < minSwipeDistance) return;
+        
+        if (swipeDistance > 0) {
+            // Swiped right -> previous day
+            changeDate(-1);
+        } else {
+            // Swiped left -> next day
+            changeDate(1);
+        }
+    }
+}
+
+// ============================================================================
+// MODIFY FETCH FUNCTIONS TO ACCEPT DATE
+// ============================================================================
+
+async function fetchPrices(dateStr = null) {
+    try {
+        const date = dateStr || new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/prices?date=${date}`);
+        const data = await response.json();
+        
+        if (data.prices && data.prices.length > 0) {
+            currentPrices = data.prices;
+            renderPriceChart(data.prices);
+        }
+    } catch (error) {
+        console.error('Prices fetch error:', error);
+    }
+}
+
+async function fetchSchedules(dateStr = null) {
+    try {
+        const date = dateStr || new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/schedules?date=${date}`);
+        const data = await response.json();
+        
+        if (data.schedules && data.schedules.length > 0) {
+            currentSchedules = data.schedules;
+            if (priceChart) {
+                renderPriceChart(currentPrices);
+            }
+        }
+    } catch (error) {
+        console.error('Schedules fetch error:', error);
+    }
+}
+
 // Start when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initDashboard);
+
 } else {
     initDashboard();
 }

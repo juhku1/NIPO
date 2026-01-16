@@ -347,4 +347,142 @@ h1 {
     .chart-container {
         height: 250px;
     }
+    
+    .nav-arrow {
+        min-width: 50px;
+        min-height: 50px;
+        font-size: 1.2rem;
+    }
+    
+    .date-display {
+        font-size: 1rem;
+    }
+    
+    .today-btn {
+        font-size: 1.2rem;
+    }
 }
+
+/* Tabs */
+.tabs {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid rgba(255, 255, 255, 0.1);
+}
+
+.tab-btn {
+    flex: 1;
+    padding: 15px 20px;
+    background: transparent;
+    border: none;
+    color: #a0aec0;
+    font-size: 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    border-bottom: 3px solid transparent;
+    position: relative;
+    bottom: -2px;
+}
+
+.tab-btn:hover {
+    color: #00d9ff;
+    background: rgba(0, 217, 255, 0.05);
+}
+
+.tab-btn.active {
+    color: #00d9ff;
+    border-bottom-color: #00d9ff;
+    background: rgba(0, 217, 255, 0.1);
+}
+
+.tab-content {
+    display: none;
+    animation: fadeIn 0.3s ease;
+}
+
+.tab-content.active {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Date Navigation */
+.date-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 20px;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.nav-arrow {
+    background: linear-gradient(135deg, #00d9ff 0%, #667eea 100%);
+    border: none;
+    color: white;
+    font-size: 1.5rem;
+    min-width: 60px;
+    min-height: 60px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-weight: bold;
+    box-shadow: 0 4px 15px rgba(0, 217, 255, 0.3);
+}
+
+.nav-arrow:hover {
+    transform: scale(1.05);
+    box-shadow: 0 6px 20px rgba(0, 217, 255, 0.5);
+}
+
+.nav-arrow:active {
+    transform: scale(0.95);
+}
+
+.date-display {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    justify-content: center;
+}
+
+#current-date {
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: #fff;
+    text-align: center;
+}
+
+.today-btn {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: white;
+    font-size: 1.5rem;
+    padding: 8px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.today-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    transform: scale(1.1);
+}
+
+/* Swipe indicator (optional visual feedback) */
+.swipeable {
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+}
+
+.swipeable.swiping {
+    transition: transform 0.1s ease-out;
