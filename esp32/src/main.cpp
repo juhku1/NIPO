@@ -3466,16 +3466,30 @@ void fetchPrices() {
 }
 
 void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& allPrices) {
-    if (!config.cloudflare_enabled) return;
-    if (strlen(config.cloudflare_telemetry_url) == 0) return;
-    if (allPrices.empty()) return;
+    Serial.printf("[DEBUG] pushPricesToCloudflare() called with %d day(s)\n", allPrices.size());
+    
+    if (!config.cloudflare_enabled) {
+        Serial.println("[DEBUG] Cloudflare disabled in config, skipping push");
+        return;
+    }
+    if (strlen(config.cloudflare_telemetry_url) == 0) {
+        Serial.println("[DEBUG] No Cloudflare URL configured, skipping push");
+        return;
+    }
+    if (allPrices.empty()) {
+        Serial.println("[DEBUG] No prices to push, skipping");
+        return;
+    }
 
+    Serial.printf("[DEBUG] Cloudflare enabled, URL: %s\n", config.cloudflare_telemetry_url);
+    
     HTTPClient http;
     WiFiClientSecure client;
     client.setInsecure();  // skip CA validation; Cloudflare requires HTTPS
 
     String url = String(config.cloudflare_telemetry_url);
     url.replace("/write", "/prices");
+    Serial.printf("[DEBUG] Target URL: %s\n", url.c_str());
 
     JsonDocument doc;
     JsonArray pricesArray = doc["prices"].to<JsonArray>();
@@ -3497,22 +3511,34 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
         }
     }
 
-    if (total == 0) return;
+    if (total == 0) {
+        Serial.println("[DEBUG] No price entries to send (total=0), skipping");
+        return;
+    }
+    
+    Serial.printf("[DEBUG] Building JSON payload with %d price entries...\n", total);
 
     String payload;
     serializeJson(doc, payload);
+    
+    Serial.printf("[DEBUG] Payload size: %d bytes\n", payload.length());
+    Serial.printf("[DEBUG] First 200 chars: %s\n", payload.substring(0, 200).c_str());
 
     http.begin(client, url);
     http.addHeader("Content-Type", "application/json");
     http.setTimeout(10000);
 
+    Serial.printf("[DEBUG] Sending POST request to Cloudflare...\n");
     int httpCode = http.POST(payload);
+    Serial.printf("[DEBUG] POST returned HTTP code: %d\n", httpCode);
+    
     if (httpCode <= 0) {
         Serial.printf("[Cloudflare] POST failed: %s\n", http.errorToString(httpCode).c_str());
     } else {
         Serial.printf("[Cloudflare] POST /prices -> %d (items=%d)\n", httpCode, total);
     }
     http.end();
+    Serial.println("[DEBUG] pushPricesToCloudflare() completed");
 }
 
 void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
