@@ -766,12 +766,15 @@ static bool temperatureBlockChanged(const TemperatureReadings& current,
 }
 
 void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemps, time_t timestamp) {
+    Serial.printf("[DEBUG] appendTelemetryLog: reason=%s, includeStatus=%d, includeTemps=%d, ts=%ld\n", 
+                  reason, includeStatus, includeTemps, timestamp);
     if (!telemetryLoggingEnabled()) return;
     if (timestamp < 1000000000) return;
     JsonDocument doc;
     doc["ts"] = timestamp;
     doc["mode"] = (config.telemetry_logging_mode == TELEMETRY_LOG_DETAILED) ? "detailed" : "general";
     doc["reason"] = reason;
+    Serial.println("[DEBUG] appendTelemetryLog: JSON doc created");
 
     if (includeStatus && deviceState.statusHasData) {
         JsonObject status = doc["status"].to<JsonObject>();
@@ -833,6 +836,7 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
         }
     }
 
+    Serial.println("[DEBUG] appendTelemetryLog: Writing to file");
     File file = LittleFS.open(TELEMETRY_LOG_FILE, "a");
     if (!file) {
         Serial.println("[Telemetry] Failed to open telemetry log for writing");
@@ -843,6 +847,7 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     file.println();
     file.close();
 
+    Serial.println("[DEBUG] appendTelemetryLog: File written");
     // Invalidate cache
     telemetryCache.valid = false;
 
@@ -870,10 +875,12 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
         }
     }
 
+    Serial.println("[DEBUG] appendTelemetryLog: Cloudflare done, calling trimTelemetryLog");
     // Trim periodically by retention window
     if (config.telemetry_retention_days > 0) {
         trimTelemetryLog(timestamp);
     }
+    Serial.println("[DEBUG] appendTelemetryLog: DONE");
 }
 
 void trimTelemetryLog(time_t now) {

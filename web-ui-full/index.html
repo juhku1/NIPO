@@ -29,13 +29,24 @@
 
         <!-- Tab Navigation -->
         <div class="tab-navigation">
-            <button class="tab-btn active" data-tab="status">Reaaliaikatilanne</button>
-            <button class="tab-btn" data-tab="prices">Hinnat & Säästöt</button>
+            <button class="tab-btn active" data-tab="prices">Hinnat & Säästöt</button>
+            <button class="tab-btn" data-tab="status">Reaaliaikatilanne</button>
             <button class="tab-btn" data-tab="history">Historiakaavio</button>
         </div>
 
+        <!-- Price Chart Tab (DEFAULT) -->
+        <div id="prices-tab" class="tab-content active">
+            <div class="section">
+                <h2>💰 Sähkön hinnat + Säästöjaksot</h2>
+                <div id="price-chart-container" class="chart-container">
+                    <canvas id="price-chart"></canvas>
+                </div>
+                <div id="schedule-legend" class="schedule-legend"></div>
+            </div>
+        </div>
+
         <!-- Status Tab -->
-        <div id="status-tab" class="tab-content active">
+        <div id="status-tab" class="tab-content">
             <div class="section">
                 <h2>📊 Reaaliaikatilanne</h2>
                 <div id="telemetry-container" class="telemetry-grid">
@@ -58,16 +69,6 @@
             </div>
         </div>
 
-        <!-- Price Chart Tab -->
-        <div id="prices-tab" class="tab-content">
-            <div class="section">
-                <h2>💰 Sähkön hinnat + Säästöjaksot</h2>
-                <div id="price-chart-container" class="chart-container">
-                    <canvas id="price-chart"></canvas>
-                </div>
-                <div id="schedule-legend" class="schedule-legend"></div>
-            </div>
-        </div>
 
         <!-- History Chart Tab -->
         <div id="history-tab" class="tab-content">
