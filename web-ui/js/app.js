@@ -64,16 +64,35 @@ function updateTelemetryDisplay() {
     console.log('[TELEMETRY] Updating display with:', latestTelemetry);
     
     // Temperature/Power values
-    document.getElementById('tep2-value').textContent = 
+    const tep2El = document.getElementById('tep2-value');
+    const tep8El = document.getElementById('tep8-value');
+    const pwrEl = document.getElementById('pwr-value');
+    const modeEl = document.getElementById('mode-value');
+    
+    console.log('[TELEMETRY] Elements found:', {
+        tep2: !!tep2El,
+        tep8: !!tep8El,
+        pwr: !!pwrEl,
+        mode: !!modeEl
+    });
+    
+    if (tep2El) tep2El.textContent = 
         latestTelemetry.tep2 != null ? `${latestTelemetry.tep2.toFixed(1)}°C` : '--';
-    document.getElementById('tep8-value').textContent = 
+    if (tep8El) tep8El.textContent = 
         latestTelemetry.tep8 != null ? `${latestTelemetry.tep8.toFixed(1)}°C` : '--';
-    document.getElementById('pwr-value').textContent = 
+    if (pwrEl) pwrEl.textContent = 
         latestTelemetry.pwr != null ? `${latestTelemetry.pwr}%` : '--';
     
     // Mode display
     const modeText = getModeText(latestTelemetry);
-    document.getElementById('mode-value').textContent = modeText;
+    if (modeEl) modeEl.textContent = modeText;
+    
+    console.log('[TELEMETRY] Values set:', {
+        tep2: latestTelemetry.tep2,
+        tep8: latestTelemetry.tep8,
+        pwr: latestTelemetry.pwr,
+        mode: modeText
+    });
     
     console.log('[TELEMETRY] Display updated');
 }
