@@ -36,13 +36,18 @@ updateClock();
 // Fetch latest telemetry
 async function fetchLatestTelemetry() {
     try {
+        console.log('[TELEMETRY] Fetching from API...');
         const response = await fetch(`${API_BASE}/telemetry?limit=1`);
         const data = await response.json();
+        console.log('[TELEMETRY] Received:', data);
         
         if (data.entries && data.entries.length > 0) {
             latestTelemetry = data.entries[0];
+            console.log('[TELEMETRY] Latest entry:', latestTelemetry);
             updateTelemetryDisplay();
             updateConnectionStatus();
+        } else {
+            console.warn('[TELEMETRY] No entries in response');
         }
     } catch (error) {
         console.error('Telemetry fetch error:', error);
@@ -51,7 +56,12 @@ async function fetchLatestTelemetry() {
 }
 
 function updateTelemetryDisplay() {
-    if (!latestTelemetry) return;
+    if (!latestTelemetry) {
+        console.warn('[TELEMETRY] No data to display');
+        return;
+    }
+    
+    console.log('[TELEMETRY] Updating display with:', latestTelemetry);
     
     // Temperature/Power values
     document.getElementById('tep2-value').textContent = 
@@ -64,6 +74,8 @@ function updateTelemetryDisplay() {
     // Mode display
     const modeText = getModeText(latestTelemetry);
     document.getElementById('mode-value').textContent = modeText;
+    
+    console.log('[TELEMETRY] Display updated');
 }
 
 function getModeText(data) {
