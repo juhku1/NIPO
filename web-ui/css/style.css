@@ -292,6 +292,53 @@ h1 {
     display: none !important;
 }
 
+/* Power indicator */
+.power-bar-container {
+    width: 100%;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 8px;
+}
+
+.power-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981 0%, #f59e0b 50%, #ef4444 100%);
+    border-radius: 4px;
+    transition: width 0.3s ease;
+    width: 0%;
+}
+
+.power-leds {
+    display: flex;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.power-led {
+    flex: 1;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    transition: background 0.3s ease;
+}
+
+.power-led.active {
+    background: #10b981;
+    box-shadow: 0 0 8px #10b981;
+}
+
+.power-led.active.medium {
+    background: #f59e0b;
+    box-shadow: 0 0 8px #f59e0b;
+}
+
+.power-led.active.high {
+    background: #ef4444;
+    box-shadow: 0 0 8px #ef4444;
+}
+
 /* Status Cards */
 .status-card {
     background: rgba(255, 255, 255, 0.05);

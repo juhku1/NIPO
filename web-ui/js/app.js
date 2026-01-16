@@ -213,8 +213,8 @@ function updateTelemetryDisplay() {
     updateField('tep8', data.tep8, '°C');
     updateField('tep9', data.tep9, '°C');
     
-    // Update power
-    updateField('pwr', data.pwr, '%');
+    // Update power with visual indicator
+    updatePowerField('pwr', data.pwr);
     
     // Update status codes with options display
     updateStatusField('st1', data.st1);
@@ -230,6 +230,43 @@ function updateField(fieldId, value, unit = '') {
     const el = document.getElementById(`${fieldId}-value`);
     if (el) {
         el.textContent = value != null ? `${value.toFixed(1)}${unit}` : '--';
+    }
+}
+
+function updatePowerField(fieldId, value) {
+    const el = document.getElementById(`${fieldId}-value`);
+    const barEl = document.getElementById(`${fieldId}-bar`);
+    const ledsEl = document.getElementById(`${fieldId}-leds`);
+    
+    if (el) {
+        el.textContent = value != null ? `${value.toFixed(1)}%` : '--';
+    }
+    
+    if (barEl && value != null) {
+        barEl.style.width = `${value}%`;
+    }
+    
+    if (ledsEl && value != null) {
+        const leds = ledsEl.querySelectorAll('.power-led');
+        const activeLeds = Math.round((value / 100) * leds.length);
+        
+        leds.forEach((led, index) => {
+            if (index < activeLeds) {
+                led.classList.add('active');
+                // Color coding: green (0-50%), yellow (50-75%), red (75-100%)
+                if (value > 75) {
+                    led.classList.add('high');
+                    led.classList.remove('medium');
+                } else if (value > 50) {
+                    led.classList.add('medium');
+                    led.classList.remove('high');
+                } else {
+                    led.classList.remove('medium', 'high');
+                }
+            } else {
+                led.classList.remove('active', 'medium', 'high');
+            }
+        });
     }
 }
 
