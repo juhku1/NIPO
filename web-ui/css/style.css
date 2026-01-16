@@ -500,16 +500,16 @@ h1 {
 /* Charts */
 .chart-container {
     position: relative;
-    height: 300px;
+    height: 500px;
 }
 
 #history-chart-container {
-    height: 600px;
+    height: 500px;
 }
 
 #price-chart,
 #history-chart {
-    max-height: 300px;
+    max-height: 500px;
 }
 
 #history-chart {

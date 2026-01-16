@@ -577,7 +577,7 @@ function renderHistoryChart(entries, hours = 24) {
         },
         {
             label: 'Pyynti',
-            data: entries.map(e => getField(e, 'tep4')),
+            data: entries.map(e => getField(e, 'tep9')),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
             borderWidth: 3,
