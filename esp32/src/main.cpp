@@ -2973,10 +2973,6 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
                 <span class="menu-icon">💡</span>
                 <span>LED</span>
             </div>
-            <div class="menu-item" onclick="showSection('logging', this)">
-                <span class="menu-icon">📝</span>
-                <span>Logging</span>
-            </div>
             <div class="menu-item" onclick="showSection('cloudflare', this)">
                 <span class="menu-icon">☁️</span>
                 <span>Cloudflare</span>
