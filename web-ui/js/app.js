@@ -148,7 +148,8 @@ function updateConnectionStatus() {
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
-        const response = await fetch(`${API_BASE}/prices`);
+        const today = new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/prices?date=${today}`);
         const data = await response.json();
         
         if (data.prices && data.prices.length > 0) {
@@ -162,7 +163,8 @@ async function fetchPrices() {
 
 async function fetchSchedules() {
     try {
-        const response = await fetch(`${API_BASE}/schedules`);
+        const today = new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/schedules?date=${today}`);
         const data = await response.json();
         
         if (data.schedules && data.schedules.length > 0) {
