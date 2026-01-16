@@ -920,7 +920,7 @@ function initLandscapeToggle() {
         
         // Hide controls when switching back to portrait
         if (!isLandscape) {
-            document.querySelectorAll('.chart-legend, .chart-controls-bottom, #schedule-legend').forEach(el => {
+            document.querySelectorAll('.landscape-controls-wrapper, #schedule-legend').forEach(el => {
                 el.classList.remove('visible');
             });
         }
@@ -936,18 +936,17 @@ function initLandscapeToggle() {
             const target = toggle.dataset.target;
             
             if (target === 'history') {
-                const legend = document.getElementById('chart-legend');
-                const controls = document.querySelector('.chart-controls-bottom');
+                const wrapper = document.querySelector('.landscape-controls-wrapper');
                 
-                [legend, controls].forEach(el => {
-                    if (el) el.classList.toggle('visible');
-                });
-                
-                // Rotate arrow
-                if (legend && legend.classList.contains('visible')) {
-                    toggle.innerHTML = '&#9660;'; // Down arrow
-                } else {
-                    toggle.innerHTML = '&#9650;'; // Up arrow
+                if (wrapper) {
+                    wrapper.classList.toggle('visible');
+                    
+                    // Rotate arrow
+                    if (wrapper.classList.contains('visible')) {
+                        toggle.innerHTML = '&#9660;'; // Down arrow
+                    } else {
+                        toggle.innerHTML = '&#9650;'; // Up arrow
+                    }
                 }
             } else if (target === 'price') {
                 const scheduleLegend = document.getElementById('schedule-legend');

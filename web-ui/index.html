@@ -161,26 +161,29 @@
                 <canvas id="history-chart"></canvas>
             </div>
             
-            <!-- Custom Legend -->
-            <div id="chart-legend" class="chart-legend"></div>
+            <!-- Landscape controls wrapper -->
+            <div class="landscape-controls-wrapper">
+                <!-- Custom Legend -->
+                <div id="chart-legend" class="chart-legend"></div>
+                
+                <!-- Controls below chart -->
+                <div class="chart-controls-bottom">
+                    <div class="time-range-buttons">
+                        <button class="time-range-btn" data-hours="1">1h</button>
+                        <button class="time-range-btn" data-hours="6">6h</button>
+                        <button class="time-range-btn active" data-hours="24">24h</button>
+                        <button class="time-range-btn" data-hours="168">Viikko</button>
+                    </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="hide-zeros" checked>
+                        <span>Piilota nolla-arvot</span>
+                    </label>
+                    <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset</button>
+                </div>
+            </div>
             
             <!-- Landscape controls toggle -->
             <div class="landscape-toggle" data-target="history">&#9650;</div>
-            
-            <!-- Controls below chart -->
-            <div class="chart-controls-bottom">
-                <div class="time-range-buttons">
-                    <button class="time-range-btn" data-hours="1">1h</button>
-                    <button class="time-range-btn" data-hours="6">6h</button>
-                    <button class="time-range-btn active" data-hours="24">24h</button>
-                    <button class="time-range-btn" data-hours="168">Viikko</button>
-                </div>
-                <label class="checkbox-label">
-                    <input type="checkbox" id="hide-zeros" checked>
-                    <span>Piilota nolla-arvot</span>
-                </label>
-                <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset</button>
-            </div>
             
             <div class="chart-hint">💡 Zoomaa: nipistä / scroll | Panoroi: pyyhkäise | Reset: nappi</div>
         </div>
