@@ -297,14 +297,23 @@ function updateScheduleLegend(schedules) {
 // Fetch telemetry history and render chart
 async function fetchTelemetryHistory(hours = 24) {
     try {
+        console.log(`[HISTORY] Fetching telemetry for ${hours}h...`);
         // Calculate limit based on hours (4 entries per hour at 15min intervals)
         // Use higher multiplier to account for data collection frequency variations
         const limit = Math.min(Math.ceil(hours * 10), 10000);
+        console.log(`[HISTORY] Limit: ${limit} entries, URL: ${API_BASE}/telemetry?limit=${limit}`);
+        
         const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
+        console.log(`[HISTORY] Response status: ${response.status}`);
+        
         const data = await response.json();
+        console.log(`[HISTORY] Received ${data.entries?.length || 0} entries`);
         
         if (data.entries && data.entries.length > 0) {
+            console.log(`[HISTORY] Rendering chart with ${data.entries.length} entries`);
             renderHistoryChart(data.entries.reverse(), hours); // Oldest first
+        } else {
+            console.warn('[HISTORY] No entries received');
         }
         
         // Update title
@@ -313,14 +322,20 @@ async function fetchTelemetryHistory(hours = 24) {
             const label = hours === 168 ? 'Viikko' : hours === 1 ? '1h' : hours === 6 ? '6h' : '24h';
             title.textContent = `📊 Lämpötilahistoria (${label})`;
         }
+        console.log('[HISTORY] Complete');
     } catch (error) {
-        console.error('History fetch error:', error);
+        console.error('[HISTORY] Fetch error:', error);
     }
 }
 
 function renderHistoryChart(entries, hours = 24) {
+    console.log(`[HISTORY-RENDER] Starting with ${entries.length} entries, hours=${hours}`);
     const ctx = document.getElementById('history-chart');
-    if (!ctx) return;
+    if (!ctx) {
+        console.warn('[HISTORY-RENDER] Canvas element not found (history-chart)');
+        return;
+    }
+    console.log('[HISTORY-RENDER] Canvas found');
     
     if (historyChart) {
         historyChart.destroy();
@@ -475,7 +490,9 @@ function renderHistoryChart(entries, hours = 24) {
         };
     });
     
-    historyChart = new Chart(ctx, {
+    console.log(`[HISTORY-RENDER] About to create Chart with ${filteredDatasets.length} datasets, ${timestamps.length} timestamps`);
+    try {
+        historyChart = new Chart(ctx, {
         type: 'line',
         data: {
             labels: timestamps,
@@ -586,6 +603,10 @@ function renderHistoryChart(entries, hours = 24) {
             }
         }
     });
+    console.log('[HISTORY-RENDER] Chart created successfully');
+    } catch (error) {
+        console.error('[HISTORY-RENDER] Chart creation error:', error);
+    }
 }
 
 // Initialize dashboard
