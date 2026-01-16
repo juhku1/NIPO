@@ -331,7 +331,7 @@ h1 {
 .section {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 15px;
-    padding: 15px;
+    padding: 8px;
     margin-bottom: 25px;
     backdrop-filter: blur(10px);
 }
