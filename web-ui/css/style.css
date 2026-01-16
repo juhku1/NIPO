@@ -469,7 +469,7 @@ h1 {
 /* Telemetry Grid */
 .telemetry-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 15px;
 }
 
@@ -479,18 +479,25 @@ h1 {
     padding: 20px;
     text-align: center;
     border: 1px solid rgba(255, 255, 255, 0.1);
+    min-width: 0;
+    overflow: hidden;
 }
 
 .telemetry-label {
     font-size: 0.85em;
     color: #a0aec0;
     margin-bottom: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .telemetry-value {
     font-size: 2em;
     font-weight: 700;
     color: #00d9ff;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .telemetry-value.small {
