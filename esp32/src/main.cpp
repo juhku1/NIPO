@@ -57,9 +57,7 @@ struct Config {
     char device_password[32];
     float reduction_hours;
     int max_periods;
-    float min_period_hours;
     float max_period_hours;
-    float min_gap_hours;
     int schedule_hour;
     int schedule_minute;
     int led_brightness; // 0-100
@@ -323,9 +321,9 @@ void setup() {
         config.reduction_hours,
         config.max_periods,
         30,  // 30-min slots
-        config.min_period_hours,
+        0.5, // min period hours (default)
         config.max_period_hours,
-        config.min_gap_hours
+        0.0  // min gap hours (default)
     );
     Serial.println("✓ Optimizer initialized");
     
@@ -1043,9 +1041,7 @@ void loadConfig() {
     
     config.reduction_hours = preferences.getFloat("reduction_h", 6.0);
     config.max_periods = preferences.getInt("max_periods", 4);
-    config.min_period_hours = preferences.getFloat("min_period", 0.5);
-    config.max_period_hours = preferences.getFloat("max_period", 8.0);
-    config.min_gap_hours = preferences.getFloat("min_gap", 0.0);
+    config.max_period_hours = preferences.getFloat("max_period_h", 6.0);
     config.schedule_hour = preferences.getInt("sched_hour", 16);
     config.schedule_minute = preferences.getInt("sched_min", 0);
     config.led_brightness = preferences.getInt("led_bright", 50);
@@ -1083,8 +1079,7 @@ void loadConfig() {
     }
     Serial.printf("  Reduction hours: %.1f\n", config.reduction_hours);
     Serial.printf("  Max periods: %d\n", config.max_periods);
-    Serial.printf("  Period constraints: min=%.1fh, max=%.1fh, gap=%.1fh\n", 
-                  config.min_period_hours, config.max_period_hours, config.min_gap_hours);
+    Serial.printf("  Max period hours: %.1f\n", config.max_period_hours);
     Serial.printf("  Schedule: %02d:%02d\n", config.schedule_hour, config.schedule_minute);
     Serial.printf("  Logging: %s (%s, ΔT=%.2f, ΔP=%.2f, max=%d min, snapshot=%d min, keep=%d d)\n",
                   config.telemetry_logging_enabled ? "enabled" : "disabled",
@@ -1108,9 +1103,7 @@ void saveConfig() {
     preferences.putBool("cf_enabled", config.cloudflare_enabled);
     preferences.putFloat("reduction_h", config.reduction_hours);
     preferences.putInt("max_periods", config.max_periods);
-    preferences.putFloat("min_period", config.min_period_hours);
-    preferences.putFloat("max_period", config.max_period_hours);
-    preferences.putFloat("min_gap", config.min_gap_hours);
+    preferences.putFloat("max_period_h", config.max_period_hours);
     preferences.putInt("sched_hour", config.schedule_hour);
     preferences.putInt("sched_min", config.schedule_minute);
     preferences.putInt("led_bright", config.led_brightness);
@@ -1237,26 +1230,11 @@ void setupWebServer() {
         if (doc["max_periods"].is<int>()) {
             config.max_periods = doc["max_periods"];
         }
-        if (doc["min_period_hours"].is<float>()) {
-            config.min_period_hours = doc["min_period_hours"];
-        }
         if (doc["max_period_hours"].is<float>()) {
             config.max_period_hours = doc["max_period_hours"];
         }
-        if (doc["min_gap_hours"].is<float>()) {
-            config.min_gap_hours = doc["min_gap_hours"];
-        }
         
         saveConfig();
-        
-        // Update optimizer with new settings
-        if (optimizer) {
-            optimizer->setTotalHours(config.reduction_hours);
-            optimizer->setMaxPeriods(config.max_periods);
-            optimizer->setMinPeriodHours(config.min_period_hours);
-            optimizer->setMaxPeriodHours(config.max_period_hours);
-            optimizer->setMinGapHours(config.min_gap_hours);
-        }
         
         // Re-run optimization with new settings
         Serial.println("\n⚙️ Re-running optimization with new settings...");
@@ -3284,6 +3262,8 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
                     <input type="number" step="0.5" name="reduction_hours" value=")html" + String(config.reduction_hours, 1) + R"html(" required>
                     <label>Max Periods</label>
                     <input type="number" name="max_periods" value=")html" + String(config.max_periods) + R"html(" required>
+                    <label>Max Period Hours (single period)</label>
+                    <input type="number" step="0.5" name="max_period_hours" value=")html" + String(config.max_period_hours, 1) + R"html(" required>
                     <button type="submit">Save Optimization Settings</button>
                 </form>
             </div>
@@ -3415,6 +3395,7 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
             const data = Object.fromEntries(formData);
             data.reduction_hours = parseFloat(data.reduction_hours);
             data.max_periods = parseInt(data.max_periods);
+            data.max_period_hours = parseFloat(data.max_period_hours);
             
             const response = await fetch('/api/optimization', {
                 method: 'POST',
