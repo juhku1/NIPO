@@ -38,11 +38,11 @@ async function fetchLatestTelemetry() {
         if (data.entries && data.entries.length > 0) {
             latestTelemetry = data.entries[0];
             updateTelemetryDisplay();
-            updateConnectionStatus(true);
+            updateConnectionStatus();
         }
     } catch (error) {
         console.error('Telemetry fetch error:', error);
-        updateConnectionStatus(false);
+        updateConnectionStatus();
     }
 }
 
@@ -68,14 +68,33 @@ function getModeText(data) {
     return '--';
 }
 
-function updateConnectionStatus(connected) {
+function updateConnectionStatus() {
     const badge = document.getElementById('connection-status');
-    if (connected) {
-        badge.textContent = '🟢 Yhdistetty';
-        badge.className = 'status-badge connected';
-    } else {
-        badge.textContent = '🔴 Ei yhteyttä';
+    
+    if (!latestTelemetry || !latestTelemetry.timestamp) {
+        badge.textContent = '🔴 Ei dataa';
         badge.className = 'status-badge disconnected';
+        return;
+    }
+    
+    const now = Math.floor(Date.now() / 1000);
+    const lastUpdate = latestTelemetry.timestamp;
+    const secondsAgo = now - lastUpdate;
+    
+    if (secondsAgo > 360) {
+        const lastUpdateDate = new Date(lastUpdate * 1000);
+        const formattedTime = lastUpdateDate.toLocaleString('fi-FI', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+        badge.textContent = `🔴 Not connected (${formattedTime})`;
+        badge.className = 'status-badge disconnected';
+    } else {
+        badge.textContent = `🟢 ${secondsAgo}s sitten`;
+        badge.className = 'status-badge connected';
     }
 }
 
@@ -557,6 +576,11 @@ async function initDashboard() {
         fetchPricesAndSchedules();
         fetchTelemetryHistory(currentTimeRange);
     }, 30000);
+    
+    // Update connection status every 5 seconds to show elapsed time
+    setInterval(() => {
+        updateConnectionStatus();
+    }, 5000);
     
     // Re-render chart when checkbox changes
     document.getElementById('hide-zeros')?.addEventListener('change', () => {
