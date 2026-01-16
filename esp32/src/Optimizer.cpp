@@ -5,12 +5,16 @@
 #include "Optimizer.h"
 #include <algorithm>
 
-Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes)
+Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes,
+                     float minPeriodHours, float maxPeriodHours, float minGapHours)
     : _totalHours(totalHours)
     , _maxPeriods(maxPeriods)
     , _slotMinutes(slotMinutes)
     , _minDataHours(DEFAULT_MIN_DATA_HOURS)
     , _day3Hours(DEFAULT_DAY3_HOURS)
+    , _minPeriodHours(minPeriodHours)
+    , _maxPeriodHours(maxPeriodHours)
+    , _minGapHours(minGapHours)
 {
 }
 
@@ -246,13 +250,23 @@ std::vector<Period> Optimizer::optimizeDay(const std::vector<PriceEntry>& prices
     
     Serial.printf("[Optimizer] Step 3: Merged into %d period(s)\n", periods.size());
     
-    // 4. Limit to max periods (take most expensive)
+    // 4. Apply period constraints (split/merge/filter)
+    periods = applyPeriodConstraints(periods);
+    
+    if (periods.empty()) {
+        Serial.println("[Optimizer] ⚠️  WARNING: No periods after applying constraints");
+        return {};
+    }
+    
+    Serial.printf("[Optimizer] Step 4: After constraints: %d period(s)\n", periods.size());
+    
+    // 5. Limit to max periods (take most expensive)
     if (periods.size() > _maxPeriods) {
         Serial.printf("[Optimizer] Limiting from %d to %d periods\n", periods.size(), _maxPeriods);
         periods.resize(_maxPeriods);
     }
     
-    // 5. Sort by time (not price) for final result
+    // 6. Sort by time (not price) for final result
     std::sort(periods.begin(), periods.end(),
         [](const Period& a, const Period& b) {
             return a.start < b.start;
@@ -350,4 +364,122 @@ std::vector<Period> Optimizer::optimizeMultipleDays(const std::map<String, std::
         allPeriods.size(), sortedDays.size());
     
     return allPeriods;
+}
+
+// Apply period constraints: split long periods, merge close gaps, filter short periods
+std::vector<Period> Optimizer::applyPeriodConstraints(const std::vector<Period>& periods) {
+    if (periods.empty()) return {};
+    
+    // Step 1: Split periods that exceed max_period_hours
+    auto splitPeriods = splitLongPeriods(periods);
+    Serial.printf("[Optimizer]   Constraints: Split long periods -> %d period(s)\n", splitPeriods.size());
+    
+    // Step 2: Merge periods with gaps smaller than min_gap_hours
+    auto mergedPeriods = mergeCloseGaps(splitPeriods);
+    Serial.printf("[Optimizer]   Constraints: Merged close gaps -> %d period(s)\n", mergedPeriods.size());
+    
+    // Step 3: Filter out periods shorter than min_period_hours
+    auto filteredPeriods = filterShortPeriods(mergedPeriods);
+    Serial.printf("[Optimizer]   Constraints: Filtered short periods -> %d period(s)\n", filteredPeriods.size());
+    
+    return filteredPeriods;
+}
+
+// Split periods longer than max_period_hours into smaller chunks
+std::vector<Period> Optimizer::splitLongPeriods(const std::vector<Period>& periods) {
+    std::vector<Period> result;
+    
+    for (const auto& period : periods) {
+        if (_maxPeriodHours <= 0 || period.duration_hours <= _maxPeriodHours) {
+            // No split needed
+            result.push_back(period);
+        } else {
+            // Split into chunks of max_period_hours
+            int numChunks = (int)ceil(period.duration_hours / _maxPeriodHours);
+            time_t chunkDuration = (period.end - period.start) / numChunks;
+            
+            for (int i = 0; i < numChunks; i++) {
+                Period chunk = period;
+                chunk.start = period.start + (i * chunkDuration);
+                chunk.end = (i == numChunks - 1) ? period.end : period.start + ((i + 1) * chunkDuration);
+                chunk.duration_hours = (chunk.end - chunk.start) / 3600.0;
+                result.push_back(chunk);
+            }
+            
+            Serial.printf("[Optimizer]     Split %.1fh period into %d chunks\n", 
+                          period.duration_hours, numChunks);
+        }
+    }
+    
+    return result;
+}
+
+// Merge periods if gap between them is smaller than min_gap_hours
+std::vector<Period> Optimizer::mergeCloseGaps(const std::vector<Period>& periods) {
+    if (periods.size() <= 1 || _minGapHours <= 0) {
+        return periods;
+    }
+    
+    // Sort by start time
+    std::vector<Period> sorted = periods;
+    std::sort(sorted.begin(), sorted.end(),
+        [](const Period& a, const Period& b) {
+            return a.start < b.start;
+        });
+    
+    std::vector<Period> result;
+    Period current = sorted[0];
+    
+    for (size_t i = 1; i < sorted.size(); i++) {
+        time_t gap = sorted[i].start - current.end;
+        float gapHours = gap / 3600.0;
+        
+        if (gapHours < _minGapHours) {
+            // Merge: extend current period to include gap and next period
+            current.end = sorted[i].end;
+            current.duration_hours = (current.end - current.start) / 3600.0;
+            // Average price weighted by original durations
+            float totalDuration = current.duration_hours + sorted[i].duration_hours;
+            current.avg_price = (current.avg_price * current.duration_hours + 
+                                sorted[i].avg_price * sorted[i].duration_hours) / totalDuration;
+            
+            Serial.printf("[Optimizer]     Merged periods (gap %.1fh < %.1fh min)\n", 
+                          gapHours, _minGapHours);
+        } else {
+            // Gap is sufficient, save current and start new
+            result.push_back(current);
+            current = sorted[i];
+        }
+    }
+    
+    // Add last period
+    result.push_back(current);
+    
+    return result;
+}
+
+// Filter out periods shorter than min_period_hours
+std::vector<Period> Optimizer::filterShortPeriods(const std::vector<Period>& periods) {
+    if (_minPeriodHours <= 0) {
+        return periods;
+    }
+    
+    std::vector<Period> result;
+    int filtered = 0;
+    
+    for (const auto& period : periods) {
+        if (period.duration_hours >= _minPeriodHours) {
+            result.push_back(period);
+        } else {
+            filtered++;
+            Serial.printf("[Optimizer]     Filtered out %.1fh period (< %.1fh min)\n", 
+                          period.duration_hours, _minPeriodHours);
+        }
+    }
+    
+    if (filtered > 0) {
+        Serial.printf("[Optimizer]   Total filtered: %d period(s)\n", filtered);
+    }
+    
+    return result;
 }

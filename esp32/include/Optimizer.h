@@ -40,10 +40,16 @@ public:
     static constexpr int DEFAULT_MAX_PERIODS = 4;       // Max 4 periods per day
     static constexpr float DEFAULT_MIN_DATA_HOURS = 12.0; // Min 12h data required
     static constexpr float DEFAULT_DAY3_HOURS = 1.0;    // Day 3+ reduced hours
+    static constexpr float DEFAULT_MIN_PERIOD_HOURS = 0.5; // Min single period duration
+    static constexpr float DEFAULT_MAX_PERIOD_HOURS = 8.0; // Max single period duration
+    static constexpr float DEFAULT_MIN_GAP_HOURS = 0.0;    // Min gap between periods (0 = no limit)
     
     Optimizer(float totalHours = DEFAULT_TOTAL_HOURS,
               int maxPeriods = DEFAULT_MAX_PERIODS,
-              int slotMinutes = DEFAULT_SLOT_MINUTES);
+              int slotMinutes = DEFAULT_SLOT_MINUTES,
+              float minPeriodHours = DEFAULT_MIN_PERIOD_HOURS,
+              float maxPeriodHours = DEFAULT_MAX_PERIOD_HOURS,
+              float minGapHours = DEFAULT_MIN_GAP_HOURS);
     
     // Optimize single day
     std::vector<Period> optimizeDay(const std::vector<PriceEntry>& prices);
@@ -57,6 +63,9 @@ public:
     void setSlotMinutes(int minutes) { _slotMinutes = minutes; }
     void setMinDataHours(float hours) { _minDataHours = hours; }
     void setDay3Hours(float hours) { _day3Hours = hours; }
+    void setMinPeriodHours(float hours) { _minPeriodHours = hours; }
+    void setMaxPeriodHours(float hours) { _maxPeriodHours = hours; }
+    void setMinGapHours(float hours) { _minGapHours = hours; }
     
 private:
     float _totalHours;
@@ -64,11 +73,18 @@ private:
     int _slotMinutes;
     float _minDataHours;
     float _day3Hours;
+    float _minPeriodHours;
+    float _maxPeriodHours;
+    float _minGapHours;
     
     // Helper functions
     std::vector<PriceSlot> aggregateToSlots(const std::vector<PriceEntry>& prices);
     std::vector<PriceSlot> findMostExpensiveSlots(const std::vector<PriceSlot>& slots, float totalHours);
     std::vector<Period> mergeAdjacentSlots(const std::vector<PriceSlot>& expensiveSlots);
+    std::vector<Period> applyPeriodConstraints(const std::vector<Period>& periods);
+    std::vector<Period> splitLongPeriods(const std::vector<Period>& periods);
+    std::vector<Period> mergeCloseGaps(const std::vector<Period>& periods);
+    std::vector<Period> filterShortPeriods(const std::vector<Period>& periods);
     time_t roundToSlotBoundary(time_t timestamp);
 };
 
