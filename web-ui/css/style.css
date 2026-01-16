@@ -163,6 +163,7 @@ h1 {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none; /* Firefox */
     -ms-overflow-style: none; /* IE/Edge */
+    height: calc(100vh - 160px);
 }
 
 .tabs-wrapper::-webkit-scrollbar {
@@ -176,6 +177,9 @@ h1 {
     scroll-snap-stop: always;
     flex-shrink: 0;
     overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
 }
 
 /* Old tab navigation - remove */
@@ -334,6 +338,10 @@ h1 {
     padding: 15px;
     margin-bottom: 25px;
     backdrop-filter: blur(10px);
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
 }
 
 .section h2 {
@@ -504,7 +512,9 @@ h1 {
 }
 
 #history-chart-container {
-    height: 500px;
+    flex: 1;
+    min-height: 300px;
+    height: auto;
 }
 
 #price-chart,
