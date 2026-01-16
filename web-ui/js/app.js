@@ -918,6 +918,19 @@ function initLandscapeToggle() {
         const isLandscape = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
         toggles.forEach(toggle => toggle.style.display = isLandscape ? 'block' : 'none');
         
+        // Request fullscreen when entering landscape
+        if (isLandscape && !document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {
+                console.log('Fullscreen request failed:', err);
+            });
+        }
+        // Exit fullscreen when returning to portrait
+        else if (!isLandscape && document.fullscreenElement) {
+            document.exitFullscreen().catch(err => {
+                console.log('Exit fullscreen failed:', err);
+            });
+        }
+        
         // Hide controls when switching back to portrait
         if (!isLandscape) {
             document.querySelectorAll('.landscape-controls-wrapper, #schedule-legend').forEach(el => {
