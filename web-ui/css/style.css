@@ -18,63 +18,56 @@ body {
 }
 
 /* Header */
-.header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 20px;
-    gap: 20px;
-    flex-wrap: wrap;
-}
-
-.header-left {
+.header-box {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 15px;
-}
-
-.header-right {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    flex-shrink: 0;
+    margin-bottom: 10px;
 }
 
 .logo-icon {
     width: 48px;
     height: 48px;
-    flex-shrink: 0;
 }
 
 h1 {
-    font-size: 2em;
+    font-size: 2.5em;
     font-weight: 700;
     background: linear-gradient(135deg, #00d9ff 0%, #667eea 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
-    margin: 0;
-    line-height: 1.2;
 }
 
 .subtitle {
-    font-size: 0.75em;
+    text-align: center;
+    font-size: 0.9em;
     color: #a0aec0;
-    margin-top: 2px;
+    margin-bottom: 20px;
+    line-height: 1.4;
+}
+
+.status-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    margin-bottom: 20px;
 }
 
 #current-time {
-    font-size: 1.1em;
+    font-size: 1.2em;
     font-weight: 600;
-    color: #00d9ff;
 }
 
 .status-badge {
     padding: 6px 12px;
     border-radius: 20px;
-    font-size: 0.8em;
+    font-size: 0.85em;
     font-weight: 600;
-    white-space: nowrap;
 }
 
 .status-badge.connected {
@@ -85,13 +78,6 @@ h1 {
 .status-badge.disconnected {
     background: rgba(239, 68, 68, 0.2);
     color: #ef4444;
-}
-
-/* Remove old styles */
-.header-box,
-.status-line {
-    display: none;
-}
 }
 
 /* Tab Indicators */
