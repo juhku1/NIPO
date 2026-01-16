@@ -564,7 +564,7 @@ function renderHistoryChart(entries, hours = 24) {
     
     const datasets = [
         {
-            label: 'Lähtövesi',
+            label: 'Lähtö',
             data: entries.map(e => getField(e, 'tep2')),
             borderColor: '#ef4444',
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
@@ -576,7 +576,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Pyynti',
+            label: 'Saapuva',
             data: entries.map(e => getField(e, 'tep9')),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
@@ -588,7 +588,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Lämmönvaihdin',
+            label: 'L-vaihdin',
             data: entries.map(e => getField(e, 'tep1')),
             borderColor: '#8b5cf6',
             backgroundColor: 'rgba(139, 92, 246, 0.1)',
