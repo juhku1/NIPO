@@ -417,6 +417,47 @@ function renderPriceChartWithSchedules(prices, schedules) {
         };
     });
     
+    // Add current time indicator
+    const now = new Date();
+    const currentPrice = prices.find(p => {
+        const pTime = new Date(p.timestamp);
+        return pTime <= now && pTime > new Date(now - 30 * 60000); // Within last 30 min
+    });
+    
+    if (currentPrice) {
+        annotations.currentTime = {
+            type: 'line',
+            xMin: now,
+            xMax: now,
+            borderColor: '#10b981',
+            borderWidth: 3,
+            borderDash: [5, 5],
+            label: {
+                display: true,
+                content: `Nyt: ${currentPrice.price.toFixed(2)} snt/kWh`,
+                position: 'end',
+                yAdjust: -10,
+                color: '#fff',
+                backgroundColor: '#10b981',
+                font: {
+                    size: 11,
+                    weight: 'bold'
+                }
+            }
+        };
+        
+        // Add a point at current price
+        annotations.currentPoint = {
+            type: 'point',
+            xValue: now,
+            yValue: currentPrice.price,
+            backgroundColor: '#10b981',
+            borderColor: '#fff',
+            borderWidth: 2,
+            radius: 6
+        };
+    }
+    
     priceChart = new Chart(ctx, {
         type: 'line',
         data: {
