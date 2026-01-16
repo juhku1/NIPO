@@ -20,6 +20,33 @@ function savePreferences() {
     }));
 }
 
+// Tab Navigation
+function setupTabNavigation() {
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+    
+    tabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tabName = btn.dataset.tab;
+            
+            // Remove active class from all buttons and contents
+            tabButtons.forEach(b => b.classList.remove('active'));
+            tabContents.forEach(c => c.classList.remove('active'));
+            
+            // Add active class to clicked button and corresponding content
+            btn.classList.add('active');
+            document.getElementById(`${tabName}-tab`).classList.add('active');
+            
+            // Trigger chart refresh if needed
+            if (tabName === 'prices') {
+                setTimeout(() => priceChart?.resize?.(), 100);
+            } else if (tabName === 'history') {
+                setTimeout(() => historyChart?.resize?.(), 100);
+            }
+        });
+    });
+}
+
 // Update clock
 function updateClock() {
     const now = new Date();
@@ -551,6 +578,9 @@ function renderHistoryChart(entries, hours = 24) {
 
 // Initialize dashboard
 async function initDashboard() {
+    // Setup tab navigation
+    setupTabNavigation();
+    
     await fetchLatestTelemetry();
     await fetchPricesAndSchedules();
     await fetchTelemetryHistory(currentTimeRange);
