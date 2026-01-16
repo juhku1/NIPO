@@ -475,9 +475,8 @@ function updateScheduleLegend(schedules) {
 async function fetchTelemetryHistory(hours = 24) {
     try {
         console.log(`[HISTORY] Fetching telemetry for ${hours}h...`);
-        // Calculate limit based on hours (4 entries per hour at 15min intervals)
-        // Use higher multiplier to account for data collection frequency variations
-        const limit = Math.min(Math.ceil(hours * 10), 10000);
+        // Fetch maximum amount of data and filter by time
+        const limit = 10000;
         console.log(`[HISTORY] Limit: ${limit} entries, URL: ${API_BASE}/telemetry?limit=${limit}`);
         
         const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
@@ -487,8 +486,19 @@ async function fetchTelemetryHistory(hours = 24) {
         console.log(`[HISTORY] Received ${data.entries?.length || 0} entries`);
         
         if (data.entries && data.entries.length > 0) {
-            console.log(`[HISTORY] Rendering chart with ${data.entries.length} entries`);
-            renderHistoryChart(data.entries.reverse(), hours); // Oldest first
+            // Filter entries by time window
+            const now = Math.floor(Date.now() / 1000);
+            const cutoffTime = now - (hours * 3600);
+            const filteredEntries = data.entries.filter(e => e.timestamp >= cutoffTime);
+            
+            console.log(`[HISTORY] Filtered to ${filteredEntries.length} entries within ${hours}h window`);
+            console.log(`[HISTORY] Time range: ${new Date(cutoffTime * 1000).toLocaleString()} - ${new Date(now * 1000).toLocaleString()}`);
+            
+            if (filteredEntries.length > 0) {
+                renderHistoryChart(filteredEntries.reverse(), hours); // Oldest first
+            } else {
+                console.warn('[HISTORY] No entries in time window');
+            }
         } else {
             console.warn('[HISTORY] No entries received');
         }
