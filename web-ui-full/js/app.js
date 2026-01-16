@@ -49,22 +49,26 @@ async function fetchLatestTelemetry() {
 function updateTelemetryDisplay() {
     if (!latestTelemetry) return;
     
+    // Extract status and temperatures (may be nested or flat)
+    const status = latestTelemetry.status || latestTelemetry;
+    const temps = latestTelemetry.temperatures || latestTelemetry;
+    
     // Temperature/Power values
     document.getElementById('tep2-value').textContent = 
-        latestTelemetry.tep2 != null ? `${latestTelemetry.tep2.toFixed(1)}°C` : '--';
+        status.tep2 != null ? `${status.tep2.toFixed(1)}°C` : '--';
     document.getElementById('tep8-value').textContent = 
-        latestTelemetry.tep8 != null ? `${latestTelemetry.tep8.toFixed(1)}°C` : '--';
+        status.tep8 != null ? `${status.tep8.toFixed(1)}°C` : '--';
     document.getElementById('pwr-value').textContent = 
-        latestTelemetry.pwr != null ? `${latestTelemetry.pwr}%` : '--';
+        status.pwr != null ? `${status.pwr.toFixed(0)}W` : '--';
     
     // Mode display
-    const modeText = getModeText(latestTelemetry);
+    const modeText = getModeText(status);
     document.getElementById('mode-value').textContent = modeText;
 }
 
 function getModeText(data) {
-    if (data.st1 === '1') return 'Käynnissä';
-    if (data.st1 === '0') return 'Pysähdyksissä';
+    if (data.st1 === 1 || data.st1 === '1') return 'Käynnissä';
+    if (data.st1 === 0 || data.st1 === '0') return 'Pysähdyksissä';
     return '--';
 }
 
@@ -307,10 +311,20 @@ function renderHistoryChart(entries, hours = 24) {
         return price !== null ? (price / maxPrice) * 100 : null;
     });
     
+    // Helper to extract nested fields
+    const getField = (entry, field) => {
+        // Check nested status first
+        if (entry.status && entry.status[field] !== undefined) return entry.status[field];
+        // Check nested temperatures
+        if (entry.temperatures && entry.temperatures[field] !== undefined) return entry.temperatures[field];
+        // Fallback to flat structure
+        return entry[field];
+    };
+
     const datasets = [
         {
             label: 'Lähtevä vesi (°C)',
-            data: entries.map(e => e.tep2),
+            data: entries.map(e => getField(e, 'tep2')),
             borderColor: '#ef4444',
             backgroundColor: 'rgba(239, 68, 68, 0.1)',
             borderWidth: 3,
@@ -322,7 +336,7 @@ function renderHistoryChart(entries, hours = 24) {
         },
         {
             label: 'Saapuva vesi (°C)',
-            data: entries.map(e => e.tep4),
+            data: entries.map(e => getField(e, 'tep4')),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
             borderWidth: 3,
@@ -334,7 +348,7 @@ function renderHistoryChart(entries, hours = 24) {
         },
         {
             label: 'Lämmönvaihdin (°C)',
-            data: entries.map(e => e.tep1),
+            data: entries.map(e => getField(e, 'tep1')),
             borderColor: '#8b5cf6',
             backgroundColor: 'rgba(139, 92, 246, 0.1)',
             borderWidth: 3,
@@ -346,7 +360,7 @@ function renderHistoryChart(entries, hours = 24) {
         },
         {
             label: 'Lämpökäyrä (°C)',
-            data: entries.map(e => e.tep9),
+            data: entries.map(e => getField(e, 'tep9')),
             borderColor: '#14b8a6',
             backgroundColor: 'rgba(20, 184, 166, 0.1)',
             borderWidth: 3,
@@ -358,7 +372,7 @@ function renderHistoryChart(entries, hours = 24) {
         },
         {
             label: 'Ulkolämpö (°C)',
-            data: entries.map(e => e.tep8),
+            data: entries.map(e => getField(e, 'tep8')),
             borderColor: '#06b6d4',
             backgroundColor: 'rgba(6, 182, 212, 0.1)',
             borderWidth: 3,
@@ -369,8 +383,8 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Tehokuorma (%)',
-            data: entries.map(e => e.pwr),
+            label: 'Tehokuorma (W)',
+            data: entries.map(e => getField(e, 'pwr')),
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
             borderWidth: 3,
