@@ -106,6 +106,19 @@ function updateConnectionStatus() {
 // Fetch prices and schedules - now handled by date-specific functions below
 
 function renderPriceChart(prices) {
+    // Remove no-data message if it exists
+    const container = document.getElementById('price-chart-container');
+    const noDataDiv = container?.querySelector('.no-price-data');
+    if (noDataDiv) {
+        noDataDiv.remove();
+    }
+    
+    // Show canvas if it was hidden
+    const canvas = document.getElementById('price-chart');
+    if (canvas) {
+        canvas.style.display = 'block';
+    }
+    
     renderPriceChartWithSchedules(prices, currentSchedules);
 }
 
@@ -622,15 +635,48 @@ function updateDateDisplay() {
 }
 
 function changeDate(days) {
-    selectedDate.setDate(selectedDate.getDate() + days);
+    const newDate = new Date(selectedDate);
+    newDate.setDate(newDate.getDate() + days);
+    
+    // Don't allow navigation beyond tomorrow (prices available for today and tomorrow)
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(23, 59, 59, 999); // End of tomorrow
+    
+    if (newDate > tomorrow) {
+        return; // Can't go further into future
+    }
+    
+    selectedDate = newDate;
     updateDateDisplay();
+    updateNavigationButtons();
     savePreferences();
     fetchPricesAndSchedulesForDate(selectedDate);
+}
+
+function updateNavigationButtons() {
+    const nextBtn = document.getElementById('next-day');
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(23, 59, 59, 999);
+    
+    if (nextBtn) {
+        if (selectedDate >= tomorrow) {
+            nextBtn.disabled = true;
+            nextBtn.style.opacity = '0.3';
+            nextBtn.style.cursor = 'not-allowed';
+        } else {
+            nextBtn.disabled = false;
+            nextBtn.style.opacity = '1';
+            nextBtn.style.cursor = 'pointer';
+        }
+    }
 }
 
 function goToToday() {
     selectedDate = new Date();
     updateDateDisplay();
+    updateNavigationButtons();
     savePreferences();
     fetchPricesAndSchedulesForDate(selectedDate);
 }
@@ -647,6 +693,7 @@ function initDateNavigation() {
         selectedDate = new Date(savedPrefs.selectedDate);
     }
     updateDateDisplay();
+    updateNavigationButtons();
     
     // Previous day button
     document.getElementById('prev-day')?.addEventListener('click', () => changeDate(-1));
@@ -709,6 +756,51 @@ async function fetchPrices(dateStr = null) {
         
         if (data.prices && data.prices.length > 0) {
             currentPrices = data.prices;
+            renderPriceChart(data.prices);
+        } else {
+            // No price data available
+            currentPrices = [];
+            showNoPriceData(date);
+        }
+    } catch (error) {
+        console.error('Prices fetch error:', error);
+        showNoPriceData(dateStr);
+    }
+}
+
+function showNoPriceData(date) {
+    if (priceChart) {
+        priceChart.destroy();
+        priceChart = null;
+    }
+    
+    const container = document.getElementById('price-chart-container');
+    if (container) {
+        // Save canvas if it exists, or create placeholder
+        const existingCanvas = container.querySelector('canvas');
+        if (existingCanvas) {
+            existingCanvas.style.display = 'none';
+        }
+        
+        // Add or update no-data message
+        let noDataDiv = container.querySelector('.no-price-data');
+        if (!noDataDiv) {
+            noDataDiv = document.createElement('div');
+            noDataDiv.className = 'no-price-data';
+            container.appendChild(noDataDiv);
+        }
+        
+        noDataDiv.innerHTML = `
+            <div style="display: flex; align-items: center; justify-content: center; height: 300px; color: #a0aec0;">
+                <div style="text-align: center;">
+                    <div style="font-size: 3rem; margin-bottom: 10px;">📊</div>
+                    <div style="font-size: 1.2rem;">Ei hintatietoja tälle päivälle</div>
+                    <div style="font-size: 0.9rem; margin-top: 5px;">${date}</div>
+                </div>
+            </div>
+        `;
+    }
+}
             renderPriceChart(data.prices);
         }
     } catch (error) {
