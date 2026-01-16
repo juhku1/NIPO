@@ -3496,12 +3496,22 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
     }
     Serial.printf("[DEBUG] Target URL: %s\n", url.c_str());
 
-    JsonDocument doc;
-    JsonArray pricesArray = doc["prices"].to<JsonArray>();
-
-    int total = 0;
+    // Send prices day by day to avoid timeouts with large payloads
+    int totalSent = 0;
+    int successfulDays = 0;
+    
     for (const auto& dayEntry : allPrices) {
+        const String& day = dayEntry.first;
         const auto& prices = dayEntry.second;
+        
+        if (prices.empty()) {
+            Serial.printf("[DEBUG] Skipping empty day: %s\n", day.c_str());
+            continue;
+        }
+        
+        JsonDocument doc;
+        JsonArray pricesArray = doc["prices"].to<JsonArray>();
+        
         for (const auto& entry : prices) {
             struct tm timeBuf;
             gmtime_r(&entry.timestamp, &timeBuf);
@@ -3512,38 +3522,39 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
             priceObj["timestamp"] = isoTimestamp;
             priceObj["price"] = entry.price;
             priceObj["area"] = "FI";
-            total++;
         }
-    }
+        
+        String payload;
+        serializeJson(doc, payload);
+        
+        Serial.printf("[DEBUG] Sending %s: %d entries, %d bytes\n", 
+                     day.c_str(), prices.size(), payload.length());
 
-    if (total == 0) {
-        Serial.println("[DEBUG] No price entries to send (total=0), skipping");
-        return;
+        http.begin(client, url);
+        http.addHeader("Content-Type", "application/json");
+        http.setTimeout(15000);  // 15s timeout for safety
+
+        int httpCode = http.POST(payload);
+        
+        if (httpCode <= 0) {
+            Serial.printf("[Cloudflare] POST failed for %s: %s\n", 
+                         day.c_str(), http.errorToString(httpCode).c_str());
+        } else if (httpCode == 200) {
+            Serial.printf("[Cloudflare] POST /prices -> %d (%s: %d items)\n", 
+                         httpCode, day.c_str(), prices.size());
+            totalSent += prices.size();
+            successfulDays++;
+        } else {
+            Serial.printf("[Cloudflare] POST /prices -> %d (unexpected) for %s\n", 
+                         httpCode, day.c_str());
+        }
+        http.end();
+        
+        delay(100);  // Small delay between requests
     }
     
-    Serial.printf("[DEBUG] Building JSON payload with %d price entries...\n", total);
-
-    String payload;
-    serializeJson(doc, payload);
-    
-    Serial.printf("[DEBUG] Payload size: %d bytes\n", payload.length());
-    Serial.printf("[DEBUG] First 200 chars: %s\n", payload.substring(0, 200).c_str());
-
-    http.begin(client, url);
-    http.addHeader("Content-Type", "application/json");
-    http.setTimeout(10000);
-
-    Serial.printf("[DEBUG] Sending POST request to Cloudflare...\n");
-    int httpCode = http.POST(payload);
-    Serial.printf("[DEBUG] POST returned HTTP code: %d\n", httpCode);
-    
-    if (httpCode <= 0) {
-        Serial.printf("[Cloudflare] POST failed: %s\n", http.errorToString(httpCode).c_str());
-    } else {
-        Serial.printf("[Cloudflare] POST /prices -> %d (items=%d)\n", httpCode, total);
-    }
-    http.end();
-    Serial.println("[DEBUG] pushPricesToCloudflare() completed");
+    Serial.printf("[DEBUG] pushPricesToCloudflare() completed: %d/%d days sent, %d total prices\n",
+                 successfulDays, allPrices.size(), totalSent);
 }
 
 void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
