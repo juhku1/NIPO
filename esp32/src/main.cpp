@@ -963,31 +963,15 @@ void loadConfig() {
     config.schedule_hour = preferences.getInt("sched_hour", 16);
     config.schedule_minute = preferences.getInt("sched_min", 0);
     config.led_brightness = preferences.getInt("led_bright", 50);
-    config.telemetry_logging_enabled = preferences.getBool("log_enabled", true);
-    config.telemetry_logging_mode = preferences.getInt("log_mode", TELEMETRY_LOG_GENERAL);
-    config.telemetry_temp_deadband = preferences.getFloat("log_temp_d", 0.5f);
-    config.telemetry_power_deadband = preferences.getFloat("log_pwr_d", 5.0f);
-    config.telemetry_max_interval_minutes = preferences.getInt("log_max_m", 3);
-    config.telemetry_snapshot_minutes = preferences.getInt("log_snap_m", 20);
-    config.telemetry_retention_days = preferences.getInt("log_keep_d", 7);
-    if (config.telemetry_logging_mode != TELEMETRY_LOG_DETAILED) {
-        config.telemetry_logging_mode = TELEMETRY_LOG_GENERAL;
-    }
-    if (config.telemetry_temp_deadband < 0) {
-        config.telemetry_temp_deadband = 0;
-    }
-    if (config.telemetry_power_deadband < 0) {
-        config.telemetry_power_deadband = 0;
-    }
-    if (config.telemetry_max_interval_minutes < 0) {
-        config.telemetry_max_interval_minutes = 0;
-    }
-    if (config.telemetry_snapshot_minutes < 0) {
-        config.telemetry_snapshot_minutes = 0;
-    }
-    if (config.telemetry_retention_days < 1) {
-        config.telemetry_retention_days = 1;
-    }
+    
+    // Hardcoded telemetry settings - always send to Cloudflare D1
+    config.telemetry_logging_enabled = true;
+    config.telemetry_logging_mode = TELEMETRY_LOG_GENERAL;
+    config.telemetry_temp_deadband = 0.5f;  // Send when temp changes ≥0.5°C
+    config.telemetry_power_deadband = 5.0f;  // Send when power changes ≥5%
+    config.telemetry_max_interval_minutes = 1;  // Send at least every 1 minute
+    config.telemetry_snapshot_minutes = 15;  // Full snapshot every 15 minutes
+    config.telemetry_retention_days = 7;  // Not used (D1 handles retention)
     
     preferences.end();
     
@@ -1027,13 +1011,7 @@ void saveConfig() {
     preferences.putInt("sched_hour", config.schedule_hour);
     preferences.putInt("sched_min", config.schedule_minute);
     preferences.putInt("led_bright", config.led_brightness);
-    preferences.putBool("log_enabled", config.telemetry_logging_enabled);
-    preferences.putInt("log_mode", config.telemetry_logging_mode);
-    preferences.putFloat("log_temp_d", config.telemetry_temp_deadband);
-    preferences.putFloat("log_pwr_d", config.telemetry_power_deadband);
-    preferences.putInt("log_max_m", config.telemetry_max_interval_minutes);
-    preferences.putInt("log_snap_m", config.telemetry_snapshot_minutes);
-    preferences.putInt("log_keep_d", config.telemetry_retention_days);
+    // Telemetry settings are hardcoded, no need to save
     
     preferences.end();
     
@@ -1193,49 +1171,6 @@ void setupWebServer() {
         }
     });
 
-    // API: Telemetry logging settings
-    server.on("/api/logging", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
-        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-        JsonDocument doc;
-        DeserializationError error = deserializeJson(doc, data);
-        if (error) {
-            request->send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
-            return;
-        }
-
-        if (doc["enabled"].is<bool>()) {
-            config.telemetry_logging_enabled = doc["enabled"].as<bool>();
-        }
-        if (doc["mode"].is<int>()) {
-            int mode = doc["mode"].as<int>();
-            config.telemetry_logging_mode = (mode == TELEMETRY_LOG_DETAILED) ? TELEMETRY_LOG_DETAILED : TELEMETRY_LOG_GENERAL;
-        }
-        if (doc["temp_deadband"].is<float>() || doc["temp_deadband"].is<double>()) {
-            config.telemetry_temp_deadband = doc["temp_deadband"].as<float>();
-            if (config.telemetry_temp_deadband < 0) config.telemetry_temp_deadband = 0;
-        }
-        if (doc["power_deadband"].is<float>() || doc["power_deadband"].is<double>()) {
-            config.telemetry_power_deadband = doc["power_deadband"].as<float>();
-            if (config.telemetry_power_deadband < 0) config.telemetry_power_deadband = 0;
-        }
-        if (doc["max_interval"].is<int>()) {
-            config.telemetry_max_interval_minutes = doc["max_interval"].as<int>();
-            if (config.telemetry_max_interval_minutes < 0) config.telemetry_max_interval_minutes = 0;
-        }
-        if (doc["snapshot_interval"].is<int>()) {
-            config.telemetry_snapshot_minutes = doc["snapshot_interval"].as<int>();
-            if (config.telemetry_snapshot_minutes < 0) config.telemetry_snapshot_minutes = 0;
-        }
-        if (doc["retention_days"].is<int>()) {
-            config.telemetry_retention_days = doc["retention_days"].as<int>();
-            if (config.telemetry_retention_days < 1) config.telemetry_retention_days = 1;
-        }
-
-        saveConfig();
-        resetTelemetryLoggerState();
-        request->send(200, "application/json", "{\"success\":true}");
-    });
-    
     // API: Cloudflare settings
     server.on("/api/cloudflare", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
@@ -3111,34 +3046,6 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
                 </form>
             </div>
 
-            <!-- Logging Settings Section -->
-            <div id="logging" class="section">
-                <h2>📝 Data Logging</h2>
-                <form id="loggingForm">
-                    <div class="toggle-row">
-                        <input type="checkbox" id="logging_enabled" name="logging_enabled" )html" + String(config.telemetry_logging_enabled ? " checked" : "") + R"html(>
-                        <label class="toggle-label" for="logging_enabled">Enable telemetry logging</label>
-                    </div>
-                    <label>Mode</label>
-                    <select id="logging_mode" name="logging_mode">
-                        <option value="0")html" + String(config.telemetry_logging_mode == TELEMETRY_LOG_GENERAL ? " selected" : "") + R"html(>Yleinen</option>
-                        <option value="1")html" + String(config.telemetry_logging_mode == TELEMETRY_LOG_DETAILED ? " selected" : "") + R"html(>Tarkka</option>
-                    </select>
-                    <label>Temperature Δ threshold (°C)</label>
-                    <input type="number" step="0.1" min="0" id="temp_deadband" name="temp_deadband" value=")html" + String(config.telemetry_temp_deadband, 2) + R"html(" required>
-                    <label>Power Δ threshold (%)</label>
-                    <input type="number" step="0.1" min="0" id="power_deadband" name="power_deadband" value=")html" + String(config.telemetry_power_deadband, 2) + R"html(" required>
-                    <label>Max interval without log (minutes)</label>
-                    <input type="number" min="1" id="max_interval" name="max_interval" value=")html" + String(config.telemetry_max_interval_minutes) + R"html(" required>
-                    <label>Snapshot interval (minutes, 0 = off)</label>
-                    <input type="number" min="0" id="snapshot_interval" name="snapshot_interval" value=")html" + String(config.telemetry_snapshot_minutes) + R"html(" required>
-                    <label>Retention (days)</label>
-                    <input type="number" min="1" id="retention_days" name="retention_days" value=")html" + String(config.telemetry_retention_days) + R"html(" required>
-                    <button type="submit">Save Logging Settings</button>
-                </form>
-                <p style="color: #7f8eac; font-size: 12px; margin-top: 12px;">Yleinen-tila kirjaa muutokset ja snapshotit deadband-säännöillä. Tarkka-tila kirjaa jokaisen pollauksen sellaisenaan.</p>
-            </div>
-            
             <!-- Cloudflare Settings Section -->
             <div id="cloudflare" class="section">
                 <h2>☁️ Cloudflare Workers</h2>
@@ -3263,30 +3170,6 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
                 alert('LED settings saved!');
             } else {
                 alert('Error saving LED settings');
-            }
-        });
-
-        // Logging form handler
-        document.getElementById('loggingForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const payload = {
-                enabled: document.getElementById('logging_enabled').checked,
-                mode: parseInt(document.getElementById('logging_mode').value),
-                temp_deadband: parseFloat(document.getElementById('temp_deadband').value),
-                power_deadband: parseFloat(document.getElementById('power_deadband').value),
-                max_interval: parseInt(document.getElementById('max_interval').value),
-                snapshot_interval: parseInt(document.getElementById('snapshot_interval').value),
-                retention_days: parseInt(document.getElementById('retention_days').value)
-            };
-            const response = await fetch('/api/logging', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (response.ok) {
-                alert('Logging settings saved!');
-            } else {
-                alert('Error saving logging settings');
             }
         });
 
