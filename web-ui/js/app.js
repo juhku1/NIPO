@@ -6,6 +6,9 @@ let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
 
+// Date navigation state
+let selectedDate = new Date(); // Current selected date for optimization view
+
 // Load saved preferences from localStorage
 const savedPrefs = JSON.parse(localStorage.getItem('nipo_chart_prefs') || '{}');
 let currentTimeRange = savedPrefs.timeRange || 24; // Default 24 hours
@@ -16,35 +19,9 @@ function savePreferences() {
     localStorage.setItem('nipo_chart_prefs', JSON.stringify({
         timeRange: currentTimeRange,
         hiddenDatasets: hiddenDatasets,
-        hideZeros: document.getElementById('hide-zeros')?.checked ?? true
+        hideZeros: document.getElementById('hide-zeros')?.checked ?? true,
+        selectedDate: selectedDate.toISOString()
     }));
-}
-
-// Tab Navigation
-function setupTabNavigation() {
-    const tabButtons = document.querySelectorAll('.tab-btn');
-    const tabContents = document.querySelectorAll('.tab-content');
-    
-    tabButtons.forEach(btn => {
-        btn.addEventListener('click', () => {
-            const tabName = btn.dataset.tab;
-            
-            // Remove active class from all buttons and contents
-            tabButtons.forEach(b => b.classList.remove('active'));
-            tabContents.forEach(c => c.classList.remove('active'));
-            
-            // Add active class to clicked button and corresponding content
-            btn.classList.add('active');
-            document.getElementById(`${tabName}-tab`).classList.add('active');
-            
-            // Trigger chart refresh if needed
-            if (tabName === 'prices') {
-                setTimeout(() => priceChart?.resize?.(), 100);
-            } else if (tabName === 'history') {
-                setTimeout(() => historyChart?.resize?.(), 100);
-            }
-        });
-    });
 }
 
 // Update clock
@@ -59,13 +36,26 @@ updateClock();
 // Fetch latest telemetry
 async function fetchLatestTelemetry() {
     try {
-        const response = await fetch(`${API_BASE}/telemetry?limit=1`);
+        console.log('[TELEMETRY] Fetching from API...');
+        // Fetch more entries to find one with status data (not just temperature-interval)
+        const response = await fetch(`${API_BASE}/telemetry?limit=10`);
         const data = await response.json();
+        console.log('[TELEMETRY] Received:', data);
         
         if (data.entries && data.entries.length > 0) {
-            latestTelemetry = data.entries[0];
+            // Find first entry with status data (snapshot or status-interval)
+            latestTelemetry = data.entries.find(e => 
+                e.reason === 'snapshot' || 
+                e.reason === 'status-interval' ||
+                e.tep2 != null || 
+                e.pwr != null
+            ) || data.entries[0]; // Fallback to first entry
+            
+            console.log('[TELEMETRY] Latest entry:', latestTelemetry);
             updateTelemetryDisplay();
             updateConnectionStatus();
+        } else {
+            console.warn('[TELEMETRY] No entries in response');
         }
     } catch (error) {
         console.error('Telemetry fetch error:', error);
@@ -74,23 +64,49 @@ async function fetchLatestTelemetry() {
 }
 
 function updateTelemetryDisplay() {
-    if (!latestTelemetry) return;
+    if (!latestTelemetry) {
+        console.warn('[TELEMETRY] No data to display');
+        return;
+    }
+    
+    console.log('[TELEMETRY] Updating display with:', latestTelemetry);
     
     // Extract status and temperatures (may be nested or flat)
     const status = latestTelemetry.status || latestTelemetry;
     const temps = latestTelemetry.temperatures || latestTelemetry;
     
     // Temperature/Power values
-    document.getElementById('tep2-value').textContent = 
+    const tep2El = document.getElementById('tep2-value');
+    const tep8El = document.getElementById('tep8-value');
+    const pwrEl = document.getElementById('pwr-value');
+    const modeEl = document.getElementById('mode-value');
+    
+    console.log('[TELEMETRY] Elements found:', {
+        tep2: !!tep2El,
+        tep8: !!tep8El,
+        pwr: !!pwrEl,
+        mode: !!modeEl
+    });
+    
+    if (tep2El) tep2El.textContent = 
         status.tep2 != null ? `${status.tep2.toFixed(1)}°C` : '--';
-    document.getElementById('tep8-value').textContent = 
+    if (tep8El) tep8El.textContent = 
         status.tep8 != null ? `${status.tep8.toFixed(1)}°C` : '--';
-    document.getElementById('pwr-value').textContent = 
-        status.pwr != null ? `${status.pwr.toFixed(0)}W` : '--';
+    if (pwrEl) pwrEl.textContent = 
+        status.pwr != null ? `${status.pwr.toFixed(1)}%` : '--';
     
     // Mode display
     const modeText = getModeText(status);
-    document.getElementById('mode-value').textContent = modeText;
+    if (modeEl) modeEl.textContent = modeText;
+    
+    console.log('[TELEMETRY] Values set:', {
+        tep2: status.tep2,
+        tep8: status.tep8,
+        pwr: status.pwr,
+        mode: modeText
+    });
+    
+    console.log('[TELEMETRY] Display updated');
 }
 
 function getModeText(data) {
@@ -130,27 +146,23 @@ function updateConnectionStatus() {
 }
 
 // Fetch and display prices with schedules overlaid
-async function fetchPricesAndSchedules() {
-    try {
-        const today = new Date().toISOString().split('T')[0];
-        
-        // Fetch both prices and schedules in parallel
-        const [pricesResponse, schedulesResponse] = await Promise.all([
-            fetch(`${API_BASE}/prices?date=${today}`),
-            fetch(`${API_BASE}/schedules?date=${today}`)
-        ]);
-        
-        const pricesData = await pricesResponse.json();
-        const schedulesData = await schedulesResponse.json();
-        
-        if (pricesData.prices && pricesData.prices.length > 0) {
-            currentPrices = pricesData.prices; // Store for history chart
-            currentSchedules = schedulesData.schedules || []; // Store for history chart
-            renderPriceChartWithSchedules(pricesData.prices, currentSchedules);
-        }
-    } catch (error) {
-        console.error('Prices/schedules fetch error:', error);
+// Fetch prices and schedules - now handled by date-specific functions below
+
+function renderPriceChart(prices) {
+    // Remove no-data message if it exists
+    const container = document.getElementById('price-chart-container');
+    const noDataDiv = container?.querySelector('.no-price-data');
+    if (noDataDiv) {
+        noDataDiv.remove();
     }
+    
+    // Show canvas if it was hidden
+    const canvas = document.getElementById('price-chart');
+    if (canvas) {
+        canvas.style.display = 'block';
+    }
+    
+    renderPriceChartWithSchedules(prices, currentSchedules);
 }
 
 function renderPriceChartWithSchedules(prices, schedules) {
@@ -288,7 +300,7 @@ async function fetchTelemetryHistory(hours = 24) {
         // Calculate limit based on hours (4 entries per hour at 15min intervals)
         // Use higher multiplier to account for data collection frequency variations
         const limit = Math.min(Math.ceil(hours * 10), 10000);
-        const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
+        const response = await fetch(`${API_BASE}/api/telemetry?limit=${limit}`);
         const data = await response.json();
         
         if (data.entries && data.entries.length > 0) {
@@ -347,7 +359,7 @@ function renderHistoryChart(entries, hours = 24) {
         // Fallback to flat structure
         return entry[field];
     };
-
+    
     const datasets = [
         {
             label: 'Lähtevä vesi (°C)',
@@ -578,12 +590,32 @@ function renderHistoryChart(entries, hours = 24) {
 
 // Initialize dashboard
 async function initDashboard() {
-    // Setup tab navigation
-    setupTabNavigation();
+    console.log('[INIT] Starting dashboard initialization...');
     
+    // Initialize tabs and date navigation
+    try {
+        initTabs();
+        console.log('[INIT] Tabs initialized');
+    } catch (e) {
+        console.error('[INIT] Tabs init failed:', e);
+    }
+    
+    try {
+        initDateNavigation();
+        console.log('[INIT] Date navigation initialized');
+    } catch (e) {
+        console.error('[INIT] Date navigation init failed:', e);
+    }
+    
+    console.log('[INIT] Fetching initial data...');
     await fetchLatestTelemetry();
-    await fetchPricesAndSchedules();
+    console.log('[INIT] Latest telemetry fetched');
+    
+    await fetchPricesAndSchedulesForDate(selectedDate);
+    console.log('[INIT] Prices/schedules fetched');
+    
     await fetchTelemetryHistory(currentTimeRange);
+    console.log('[INIT] Telemetry history fetched');
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {
@@ -617,7 +649,7 @@ async function initDashboard() {
     // Auto-refresh telemetry every 30 seconds
     setInterval(() => {
         fetchLatestTelemetry();
-        fetchPricesAndSchedules();
+        fetchPricesAndSchedulesForDate(selectedDate);
         fetchTelemetryHistory(currentTimeRange);
     }, 30000);
     
@@ -633,9 +665,236 @@ async function initDashboard() {
     });
 }
 
+// ============================================================================
+// TAB NAVIGATION
+// ============================================================================
+
+function initTabs() {
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+    
+    tabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tabName = btn.dataset.tab;
+            
+            // Remove active class from all
+            tabButtons.forEach(b => b.classList.remove('active'));
+            tabContents.forEach(c => c.classList.remove('active'));
+            
+            // Add active class to clicked
+            btn.classList.add('active');
+            document.getElementById(`${tabName}-tab`)?.classList.add('active');
+        });
+    });
+}
+
+// ============================================================================
+// DATE NAVIGATION
+// ============================================================================
+
+function formatDateDisplay(date) {
+    const weekdays = ['su', 'ma', 'ti', 'ke', 'to', 'pe', 'la'];
+    const day = weekdays[date.getDay()];
+    const dateStr = date.toLocaleDateString('fi-FI', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return `${day} ${dateStr}`;
+}
+
+function updateDateDisplay() {
+    const dateElement = document.getElementById('current-date');
+    if (dateElement) {
+        dateElement.textContent = formatDateDisplay(selectedDate);
+    }
+}
+
+function changeDate(days) {
+    const newDate = new Date(selectedDate);
+    newDate.setDate(newDate.getDate() + days);
+    
+    // Don't allow navigation beyond tomorrow (prices available for today and tomorrow)
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(23, 59, 59, 999); // End of tomorrow
+    
+    if (newDate > tomorrow) {
+        return; // Can't go further into future
+    }
+    
+    selectedDate = newDate;
+    updateDateDisplay();
+    updateNavigationButtons();
+    savePreferences();
+    fetchPricesAndSchedulesForDate(selectedDate);
+}
+
+function updateNavigationButtons() {
+    const nextBtn = document.getElementById('next-day');
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(23, 59, 59, 999);
+    
+    if (nextBtn) {
+        if (selectedDate >= tomorrow) {
+            nextBtn.disabled = true;
+            nextBtn.style.opacity = '0.3';
+            nextBtn.style.cursor = 'not-allowed';
+        } else {
+            nextBtn.disabled = false;
+            nextBtn.style.opacity = '1';
+            nextBtn.style.cursor = 'pointer';
+        }
+    }
+}
+
+function goToToday() {
+    selectedDate = new Date();
+    updateDateDisplay();
+    updateNavigationButtons();
+    savePreferences();
+    fetchPricesAndSchedulesForDate(selectedDate);
+}
+
+function fetchPricesAndSchedulesForDate(date) {
+    const dateStr = date.toISOString().split('T')[0]; // YYYY-MM-DD
+    fetchPrices(dateStr);
+    fetchSchedules(dateStr);
+}
+
+function initDateNavigation() {
+    // Load saved date or use today
+    if (savedPrefs.selectedDate) {
+        selectedDate = new Date(savedPrefs.selectedDate);
+    }
+    updateDateDisplay();
+    updateNavigationButtons();
+    
+    // Previous day button
+    document.getElementById('prev-day')?.addEventListener('click', () => changeDate(-1));
+    
+    // Next day button
+    document.getElementById('next-day')?.addEventListener('click', () => changeDate(1));
+    
+    // Today button
+    document.getElementById('today-btn')?.addEventListener('click', goToToday);
+    
+    // Swipe detection
+    initSwipeDetection();
+}
+
+// ============================================================================
+// SWIPE DETECTION
+// ============================================================================
+
+function initSwipeDetection() {
+    const container = document.getElementById('price-chart-container');
+    if (!container) return;
+    
+    let touchStartX = 0;
+    let touchEndX = 0;
+    const minSwipeDistance = 50;
+    
+    container.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+    }, { passive: true });
+    
+    container.addEventListener('touchend', (e) => {
+        touchEndX = e.changedTouches[0].screenX;
+        handleSwipe();
+    }, { passive: true });
+    
+    function handleSwipe() {
+        const swipeDistance = touchEndX - touchStartX;
+        
+        if (Math.abs(swipeDistance) < minSwipeDistance) return;
+        
+        if (swipeDistance > 0) {
+            // Swiped right -> previous day
+            changeDate(-1);
+        } else {
+            // Swiped left -> next day
+            changeDate(1);
+        }
+    }
+}
+
+// ============================================================================
+// MODIFY FETCH FUNCTIONS TO ACCEPT DATE
+// ============================================================================
+
+async function fetchPrices(dateStr = null) {
+    try {
+        const date = dateStr || new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/prices?date=${date}`);
+        const data = await response.json();
+        
+        if (data.prices && data.prices.length > 0) {
+            currentPrices = data.prices;
+            renderPriceChart(data.prices);
+        } else {
+            // No price data available
+            currentPrices = [];
+            showNoPriceData(date);
+        }
+    } catch (error) {
+        console.error('Prices fetch error:', error);
+        showNoPriceData(dateStr);
+    }
+}
+
+function showNoPriceData(date) {
+    if (priceChart) {
+        priceChart.destroy();
+        priceChart = null;
+    }
+    
+    const container = document.getElementById('price-chart-container');
+    if (container) {
+        // Save canvas if it exists, or create placeholder
+        const existingCanvas = container.querySelector('canvas');
+        if (existingCanvas) {
+            existingCanvas.style.display = 'none';
+        }
+        
+        // Add or update no-data message
+        let noDataDiv = container.querySelector('.no-price-data');
+        if (!noDataDiv) {
+            noDataDiv = document.createElement('div');
+            noDataDiv.className = 'no-price-data';
+            container.appendChild(noDataDiv);
+        }
+        
+        noDataDiv.innerHTML = `
+            <div style="display: flex; align-items: center; justify-content: center; height: 300px; color: #a0aec0;">
+                <div style="text-align: center;">
+                    <div style="font-size: 3rem; margin-bottom: 10px;">📊</div>
+                    <div style="font-size: 1.2rem;">Ei hintatietoja tälle päivälle</div>
+                    <div style="font-size: 0.9rem; margin-top: 5px;">${date}</div>
+                </div>
+            </div>
+        `;
+    }
+}
+
+async function fetchSchedules(dateStr = null) {
+    try {
+        const date = dateStr || new Date().toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/schedules?date=${date}`);
+        const data = await response.json();
+        
+        if (data.schedules && data.schedules.length > 0) {
+            currentSchedules = data.schedules;
+            if (priceChart) {
+                renderPriceChart(currentPrices);
+            }
+        }
+    } catch (error) {
+        console.error('Schedules fetch error:', error);
+    }
+}
+
 // Start when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initDashboard);
+
 } else {
     initDashboard();
 }
