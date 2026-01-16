@@ -537,13 +537,32 @@ function renderHistoryChart(entries, hours = 24) {
 
 // Initialize dashboard
 async function initDashboard() {
-    // Initialize tabs and date navigation
-    initTabs();
-    initDateNavigation();
+    console.log('[INIT] Starting dashboard initialization...');
     
+    // Initialize tabs and date navigation
+    try {
+        initTabs();
+        console.log('[INIT] Tabs initialized');
+    } catch (e) {
+        console.error('[INIT] Tabs init failed:', e);
+    }
+    
+    try {
+        initDateNavigation();
+        console.log('[INIT] Date navigation initialized');
+    } catch (e) {
+        console.error('[INIT] Date navigation init failed:', e);
+    }
+    
+    console.log('[INIT] Fetching initial data...');
     await fetchLatestTelemetry();
+    console.log('[INIT] Latest telemetry fetched');
+    
     await fetchPricesAndSchedulesForDate(selectedDate);
+    console.log('[INIT] Prices/schedules fetched');
+    
     await fetchTelemetryHistory(currentTimeRange);
+    console.log('[INIT] Telemetry history fetched');
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {
