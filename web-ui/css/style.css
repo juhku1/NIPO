@@ -19,11 +19,12 @@ body {
 
 /* Header */
 .header-row {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     margin-bottom: 20px;
-    align-items: start;
+    gap: 20px;
+    flex-wrap: wrap;
 }
 
 .header-left {
@@ -34,10 +35,9 @@ body {
 
 .header-right {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-    padding-top: 4px;
+    align-items: center;
+    gap: 15px;
+    flex-shrink: 0;
 }
 
 .logo-icon {
@@ -64,10 +64,9 @@ h1 {
 }
 
 #current-time {
-    font-size: 1.3em;
-    font-weight: 700;
+    font-size: 1.1em;
+    font-weight: 600;
     color: #00d9ff;
-    letter-spacing: 0.02em;
 }
 
 .status-badge {
@@ -86,20 +85,6 @@ h1 {
 .status-badge.disconnected {
     background: rgba(239, 68, 68, 0.2);
     color: #ef4444;
-}
-
-/* Mobile adjustments */
-@media (max-width: 600px) {
-    .header-row {
-        grid-template-columns: 1fr;
-    }
-    
-    .header-right {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-        width: 100%;
-    }
 }
 
 /* Remove old styles */
