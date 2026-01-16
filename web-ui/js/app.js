@@ -99,7 +99,8 @@ function initTelemetrySettings() {
 }
 
 function applyTelemetryVisibility() {
-    document.querySelectorAll('.telemetry-card[data-field]').forEach(card => {
+    // Handle both telemetry-card and status-card
+    document.querySelectorAll('.telemetry-card[data-field], .status-card[data-field]').forEach(card => {
         const field = card.dataset.field;
         const checkbox = document.querySelector(`#telemetry-settings input[data-field="${field}"]`);
         const isVisible = visibleTelemetryFields.includes(field);

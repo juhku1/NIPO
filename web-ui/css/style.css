@@ -288,6 +288,10 @@ h1 {
     display: none !important;
 }
 
+.status-card[style*="display: none"] {
+    display: none !important;
+}
+
 /* Status Cards */
 .status-card {
     background: rgba(255, 255, 255, 0.05);
