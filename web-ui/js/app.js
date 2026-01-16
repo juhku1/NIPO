@@ -102,11 +102,18 @@ function applyTelemetryVisibility() {
     // Handle both telemetry-card and status-card
     document.querySelectorAll('.telemetry-card[data-field], .status-card[data-field]').forEach(card => {
         const field = card.dataset.field;
-        const checkbox = document.querySelector(`#telemetry-settings input[data-field="${field}"]`);
-        const isVisible = visibleTelemetryFields.includes(field);
         
-        card.style.display = isVisible ? '' : 'none';
-        if (checkbox) checkbox.checked = isVisible;
+        // Handle combined fields (comma-separated)
+        if (field.includes(',')) {
+            const fields = field.split(',');
+            const anyVisible = fields.some(f => visibleTelemetryFields.includes(f));
+            card.style.display = anyVisible ? '' : 'none';
+        } else {
+            const checkbox = document.querySelector(`#telemetry-settings input[data-field="${field}"]`);
+            const isVisible = visibleTelemetryFields.includes(field);
+            card.style.display = isVisible ? '' : 'none';
+            if (checkbox) checkbox.checked = isVisible;
+        }
     });
 }
 

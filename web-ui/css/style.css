@@ -700,18 +700,14 @@ h1 {
 /* Telemetry Grid */
 .telemetry-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-}
-
-.telemetry-card.primary-row {
-    grid-column: span 1;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 15px;
 }
 
 .telemetry-card {
     background: rgba(255, 255, 255, 0.08);
     border-radius: 10px;
-    padding: 15px 10px;
+    padding: 20px;
     text-align: center;
     border: 1px solid rgba(255, 255, 255, 0.1);
     min-width: 0;
@@ -719,16 +715,16 @@ h1 {
 }
 
 .telemetry-label {
-    font-size: 0.75em;
+    font-size: 0.85em;
     color: #a0aec0;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .telemetry-value {
-    font-size: 1.6em;
+    font-size: 2em;
     font-weight: 700;
     color: #00d9ff;
     overflow: hidden;
@@ -737,6 +733,32 @@ h1 {
 
 .telemetry-value.small {
     font-size: 1.2em;
+}
+
+/* Combined temperature card */
+.combined-temps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    justify-content: center;
+}
+
+.temp-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+}
+
+.temp-label {
+    font-size: 0.85em;
+    color: #9fb2d4;
+}
+
+.temp-value {
+    font-size: 1.4em;
+    font-weight: 700;
+    color: #00d9ff;
 }
 
 /* Charts */
