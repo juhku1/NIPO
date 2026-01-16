@@ -17,6 +17,10 @@ let hiddenDatasets = savedPrefs.hiddenDatasets || []; // Array of hidden dataset
 // Tab state
 let currentTab = 0;
 
+// Telemetry visibility settings
+const defaultVisibleFields = ['tep1', 'tep2', 'tep4', 'tep8', 'tep9', 'pwr', 'st1'];
+let visibleTelemetryFields = JSON.parse(localStorage.getItem('nipo_visible_fields') || JSON.stringify(defaultVisibleFields));
+
 // Save preferences to localStorage
 function savePreferences() {
     localStorage.setItem('nipo_chart_prefs', JSON.stringify({
@@ -71,6 +75,48 @@ function updateTabIndicators() {
     });
 }
 
+// Telemetry settings
+function initTelemetrySettings() {
+    // Apply saved visibility settings
+    applyTelemetryVisibility();
+    
+    // Listen to checkbox changes
+    document.querySelectorAll('#telemetry-settings input[type="checkbox"]').forEach(checkbox => {
+        checkbox.addEventListener('change', (e) => {
+            const field = e.target.dataset.field;
+            if (e.target.checked) {
+                if (!visibleTelemetryFields.includes(field)) {
+                    visibleTelemetryFields.push(field);
+                }
+            } else {
+                visibleTelemetryFields = visibleTelemetryFields.filter(f => f !== field);
+            }
+            localStorage.setItem('nipo_visible_fields', JSON.stringify(visibleTelemetryFields));
+            applyTelemetryVisibility();
+        });
+    });
+}
+
+function applyTelemetryVisibility() {
+    document.querySelectorAll('.telemetry-card[data-field]').forEach(card => {
+        const field = card.dataset.field;
+        const checkbox = document.querySelector(`#telemetry-settings input[data-field="${field}"]`);
+        const isVisible = visibleTelemetryFields.includes(field);
+        
+        card.style.display = isVisible ? '' : 'none';
+        if (checkbox) checkbox.checked = isVisible;
+    });
+}
+
+function toggleTelemetrySettings() {
+    const modal = document.getElementById('telemetry-settings');
+    if (modal.style.display === 'none') {
+        modal.style.display = 'flex';
+    } else {
+        modal.style.display = 'none';
+    }
+}
+
 // Update clock
 function updateClock() {
     const now = new Date();
@@ -118,42 +164,93 @@ function updateTelemetryDisplay() {
     
     console.log('[TELEMETRY] Updating display with:', latestTelemetry);
     
-    // Extract status and temperatures (may be nested or flat)
-    const status = latestTelemetry.status || latestTelemetry;
-    const temps = latestTelemetry.temperatures || latestTelemetry;
+    const data = latestTelemetry;
     
-    // Temperature/Power values
-    const tep2El = document.getElementById('tep2-value');
-    const tep8El = document.getElementById('tep8-value');
-    const pwrEl = document.getElementById('pwr-value');
-    const modeEl = document.getElementById('mode-value');
+    // Update all temperature sensors
+    updateField('tep1', data.tep1, '°C');
+    updateField('tep2', data.tep2, '°C');
+    updateField('tep3', data.tep3, '°C');
+    updateField('tep4', data.tep4, '°C');
+    updateField('tep5', data.tep5, '°C');
+    updateField('tep6', data.tep6, '°C');
+    updateField('tep7', data.tep7, '°C');
+    updateField('tep8', data.tep8, '°C');
+    updateField('tep9', data.tep9, '°C');
     
-    console.log('[TELEMETRY] Elements found:', {
-        tep2: !!tep2El,
-        tep8: !!tep8El,
-        pwr: !!pwrEl,
-        mode: !!modeEl
-    });
+    // Update power
+    updateField('pwr', data.pwr, '%');
     
-    if (tep2El) tep2El.textContent = 
-        status.tep2 != null ? `${status.tep2.toFixed(1)}°C` : '--';
-    if (tep8El) tep8El.textContent = 
-        status.tep8 != null ? `${status.tep8.toFixed(1)}°C` : '--';
-    if (pwrEl) pwrEl.textContent = 
-        status.pwr != null ? `${status.pwr.toFixed(1)}%` : '--';
-    
-    // Mode display
-    const modeText = getModeText(status);
-    if (modeEl) modeEl.textContent = modeText;
-    
-    console.log('[TELEMETRY] Values set:', {
-        tep2: status.tep2,
-        tep8: status.tep8,
-        pwr: status.pwr,
-        mode: modeText
-    });
+    // Update status codes with text
+    updateStatusField('st1', data.st1);
+    updateStatusField('st2', data.st2);
+    updateStatusField('st3', data.st3);
+    updateStatusField('st4', data.st4);
+    updateStatusField('st5', data.st5);
     
     console.log('[TELEMETRY] Display updated');
+}
+
+function updateField(fieldId, value, unit = '') {
+    const el = document.getElementById(`${fieldId}-value`);
+    if (el) {
+        el.textContent = value != null ? `${value.toFixed(1)}${unit}` : '--';
+    }
+}
+
+function updateStatusField(fieldId, value) {
+    const el = document.getElementById(`${fieldId}-value`);
+    if (!el) return;
+    
+    const text = getStatusText(fieldId, value);
+    el.textContent = text;
+}
+
+function getStatusText(field, value) {
+    if (value == null) return '--';
+    
+    const val = parseInt(value);
+    
+    if (field === 'st1') {
+        const modes = {
+            0: 'Sulatustila',
+            1: 'Lämmitys käynnissä',
+            2: 'Jäähdytys käynnissä',
+            3: 'Laite pois päältä',
+            4: 'Laite pois päältä',
+            5: 'Virhetila'
+        };
+        return modes[val] || `Tuntematon (${val})`;
+    }
+    
+    if (field === 'st2') {
+        const levels = {
+            0: 'Matala lämmitys',
+            1: 'Ei kapasiteettipyyntöä',
+            2: 'Matala lämmitys',
+            3: 'Keskitason lämmitys',
+            4: 'Korkea lämmitys'
+        };
+        return levels[val] || `Tuntematon (${val})`;
+    }
+    
+    if (field === 'st3') {
+        const dhw = {
+            0: 'Ei käyttövesipyyntöä',
+            1: 'Ei käyttövesipyyntöä',
+            2: 'Käyttövesi lämmitys'
+        };
+        return dhw[val] || `Tuntematon (${val})`;
+    }
+    
+    if (field === 'st4') {
+        return val === 1 ? 'Yötila aktiivinen' : 'Yötila pois';
+    }
+    
+    if (field === 'st5') {
+        return val === 1 ? 'Säästötila aktiivinen' : 'Normaalitila';
+    }
+    
+    return `${val}`;
 }
 
 function getModeText(data) {
@@ -706,6 +803,10 @@ async function initDashboard() {
     // Initialize tabs
     initTabs();
     console.log('[INIT] Tabs initialized');
+    
+    // Initialize telemetry settings
+    initTelemetrySettings();
+    console.log('[INIT] Telemetry settings initialized');
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {

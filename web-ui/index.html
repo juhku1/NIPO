@@ -39,23 +39,99 @@
             <!-- Tab 1: Telemetry -->
             <div class="tab-page">
                 <div class="section">
-            <h2>📊 Reaaliaikatilanne</h2>
+            <div class="section-header">
+                <h2>📊 Reaaliaikatilanne</h2>
+                <button class="settings-btn" onclick="toggleTelemetrySettings()">⚙️ Asetukset</button>
+            </div>
+            
+            <!-- Telemetry Settings Modal -->
+            <div id="telemetry-settings" class="settings-modal" style="display: none;">
+                <div class="settings-content">
+                    <h3>Näytettävät arvot</h3>
+                    <div class="settings-grid">
+                        <label><input type="checkbox" data-field="tep1" checked> TEP1 - Lämmönvaihdin</label>
+                        <label><input type="checkbox" data-field="tep2" checked> TEP2 - Lähtevä vesi</label>
+                        <label><input type="checkbox" data-field="tep3"> TEP3 - Varalla</label>
+                        <label><input type="checkbox" data-field="tep4" checked> TEP4 - Tuleva vesi</label>
+                        <label><input type="checkbox" data-field="tep5"> TEP5 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep6"> TEP6 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep7"> TEP7 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep8" checked> TEP8 - Ulkolämpö</label>
+                        <label><input type="checkbox" data-field="tep9" checked> TEP9 - Lämpökäyrä</label>
+                        <label><input type="checkbox" data-field="pwr" checked> PWR - Tehokuorma</label>
+                        <label><input type="checkbox" data-field="st1" checked> ST1 - Käyntitila</label>
+                        <label><input type="checkbox" data-field="st2"> ST2 - Tehotaso</label>
+                        <label><input type="checkbox" data-field="st3"> ST3 - Käyttövesi</label>
+                        <label><input type="checkbox" data-field="st4"> ST4 - Yötila</label>
+                        <label><input type="checkbox" data-field="st5"> ST5 - Säästötila</label>
+                    </div>
+                    <button class="close-settings-btn" onclick="toggleTelemetrySettings()">Sulje</button>
+                </div>
+            </div>
+            
             <div id="telemetry-container" class="telemetry-grid">
-                <div class="telemetry-card">
-                    <div class="telemetry-label">Lähtevä vesi</div>
+                <!-- Temperature sensors -->
+                <div class="telemetry-card" data-field="tep1">
+                    <div class="telemetry-label">TEP1 - Lämmönvaihdin</div>
+                    <div class="telemetry-value" id="tep1-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep2">
+                    <div class="telemetry-label">TEP2 - Lähtevä vesi</div>
                     <div class="telemetry-value" id="tep2-value">--</div>
                 </div>
-                <div class="telemetry-card">
-                    <div class="telemetry-label">Ulkolämpö</div>
+                <div class="telemetry-card" data-field="tep3">
+                    <div class="telemetry-label">TEP3 - Varalla</div>
+                    <div class="telemetry-value" id="tep3-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep4">
+                    <div class="telemetry-label">TEP4 - Tuleva vesi</div>
+                    <div class="telemetry-value" id="tep4-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep5">
+                    <div class="telemetry-label">TEP5 - Lisäanturi</div>
+                    <div class="telemetry-value" id="tep5-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep6">
+                    <div class="telemetry-label">TEP6 - Lisäanturi</div>
+                    <div class="telemetry-value" id="tep6-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep7">
+                    <div class="telemetry-label">TEP7 - Lisäanturi</div>
+                    <div class="telemetry-value" id="tep7-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep8">
+                    <div class="telemetry-label">TEP8 - Ulkolämpö</div>
                     <div class="telemetry-value" id="tep8-value">--</div>
                 </div>
-                <div class="telemetry-card">
+                <div class="telemetry-card" data-field="tep9">
+                    <div class="telemetry-label">TEP9 - Lämpökäyrä</div>
+                    <div class="telemetry-value" id="tep9-value">--</div>
+                </div>
+                
+                <!-- Power and status -->
+                <div class="telemetry-card" data-field="pwr">
                     <div class="telemetry-label">Tehokuorma</div>
                     <div class="telemetry-value" id="pwr-value">--</div>
                 </div>
-                <div class="telemetry-card">
+                <div class="telemetry-card" data-field="st1">
                     <div class="telemetry-label">Käyntitila</div>
-                    <div class="telemetry-value small" id="mode-value">--</div>
+                    <div class="telemetry-value small" id="st1-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="st2">
+                    <div class="telemetry-label">Tehotaso</div>
+                    <div class="telemetry-value small" id="st2-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="st3">
+                    <div class="telemetry-label">Käyttövesi</div>
+                    <div class="telemetry-value small" id="st3-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="st4">
+                    <div class="telemetry-label">Yötila</div>
+                    <div class="telemetry-value small" id="st4-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="st5">
+                    <div class="telemetry-label">Säästötila</div>
+                    <div class="telemetry-value small" id="st5-value">--</div>
                 </div>
             </div>
         </div>
