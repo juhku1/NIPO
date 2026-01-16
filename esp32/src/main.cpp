@@ -3488,7 +3488,12 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
     client.setInsecure();  // skip CA validation; Cloudflare requires HTTPS
 
     String url = String(config.cloudflare_telemetry_url);
-    url.replace("/write", "/prices");
+    // Replace /write or /api with /prices
+    if (url.indexOf("/write") >= 0) {
+        url.replace("/write", "/prices");
+    } else if (url.endsWith("/api")) {
+        url += "/prices";
+    }
     Serial.printf("[DEBUG] Target URL: %s\n", url.c_str());
 
     JsonDocument doc;
@@ -3551,7 +3556,12 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
     client.setInsecure();
 
     String url = String(config.cloudflare_telemetry_url);
-    url.replace("/write", "/schedules");
+    // Replace /write or /api with /schedules
+    if (url.indexOf("/write") >= 0) {
+        url.replace("/write", "/schedules");
+    } else if (url.endsWith("/api")) {
+        url += "/schedules";
+    }
 
     JsonDocument doc;
     JsonArray schedulesArray = doc["schedules"].to<JsonArray>();
