@@ -403,10 +403,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
             },
             plugins: {
                 legend: {
-                    display: true,
-                    labels: {
-                        color: '#fff'
-                    }
+                    display: false
                 },
                 annotation: {
                     annotations: annotations
@@ -436,9 +433,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
                         color: '#fff'
                     },
                     title: {
-                        display: true,
-                        text: '€/MWh',
-                        color: '#fff'
+                        display: false
                     }
                 }
             }
