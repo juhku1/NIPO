@@ -630,3 +630,87 @@ h1 {
         font-size: 0.9em;
     }
 }
+
+/* Landscape mode - graafi koko ruudulle */
+@media (orientation: landscape) and (max-height: 600px) {
+    body {
+        padding: 0;
+    }
+    
+    .header-grid,
+    .tab-indicators {
+        display: none;
+    }
+    
+    .tabs-container {
+        height: 100vh;
+        overflow: hidden;
+    }
+    
+    .section {
+        padding: 5px;
+        margin-bottom: 0;
+        border-radius: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
+    
+    .chart-container,
+    #history-chart-container,
+    #price-chart-container {
+        flex: 1;
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0;
+    }
+    
+    #telemetry-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 5px;
+        font-size: 0.7em;
+        padding: 5px;
+    }
+    
+    .telemetry-item {
+        padding: 4px;
+    }
+    
+    .chart-legend {
+        gap: 5px;
+        margin: 5px 0;
+    }
+    
+    .legend-item {
+        padding: 6px 8px;
+        min-height: 32px;
+    }
+    
+    .legend-label {
+        font-size: 0.9em;
+    }
+    
+    .chart-controls-bottom {
+        padding: 5px;
+        gap: 8px;
+        margin-top: 5px;
+    }
+    
+    .time-range-btn {
+        padding: 6px 12px;
+        font-size: 0.85em;
+        min-height: 32px;
+    }
+    
+    .reset-zoom-btn {
+        padding: 6px 12px;
+        font-size: 0.85em;
+        min-height: 32px;
+    }
+    
+    #schedule-legend {
+        font-size: 0.75em;
+        padding: 5px;
+    }
+}
