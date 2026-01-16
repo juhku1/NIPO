@@ -716,6 +716,8 @@ h1 {
         margin: 10px 0;
         transform: none;
         max-height: none;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 5px;
     }
     
     .landscape-controls-wrapper .chart-controls-bottom {
