@@ -791,17 +791,12 @@ function createCustomLegend(datasets) {
         const legendItem = document.createElement('div');
         legendItem.className = 'legend-item';
         legendItem.classList.add(dataset.hidden ? 'inactive' : 'active');
-        legendItem.style.color = dataset.borderColor;
-        
-        const colorBox = document.createElement('div');
-        colorBox.className = 'legend-color';
-        colorBox.style.backgroundColor = dataset.borderColor;
+        legendItem.style.backgroundColor = dataset.borderColor;
         
         const label = document.createElement('span');
         label.className = 'legend-label';
         label.textContent = dataset.label;
         
-        legendItem.appendChild(colorBox);
         legendItem.appendChild(label);
         
         legendItem.addEventListener('click', () => {
