@@ -73,8 +73,8 @@ export default {
       }
     }
 
-    // GET /telemetry - Frontend fetches data
-    if (url.pathname === '/telemetry' && request.method === 'GET') {
+    // GET /api/telemetry - Frontend fetches data
+    if (url.pathname === '/api/telemetry' && request.method === 'GET') {
       try {
         const limit = parseInt(url.searchParams.get('limit') || '200');
         
@@ -98,8 +98,8 @@ export default {
       }
     }
 
-    // POST /prices - ESP32 sends price data (15-minute intervals)
-    if (url.pathname === '/prices' && request.method === 'POST') {
+    // POST /api/prices - ESP32 sends price data (15-minute intervals)
+    if (url.pathname === '/api/prices' && request.method === 'POST') {
       try {
         const data = await request.json();
         const prices = Array.isArray(data.prices) ? data.prices : [];
@@ -127,8 +127,8 @@ export default {
       }
     }
 
-    // GET /prices - Frontend fetches price data
-    if (url.pathname === '/prices' && request.method === 'GET') {
+    // GET /api/prices - Frontend fetches price data
+    if (url.pathname === '/api/prices' && request.method === 'GET') {
       try {
         const date = url.searchParams.get('date');
         if (!date) {
@@ -159,8 +159,8 @@ export default {
       }
     }
 
-    // POST /schedules - ESP32 sends optimized schedules
-    if (url.pathname === '/schedules' && request.method === 'POST') {
+    // POST /api/schedules - ESP32 sends optimized heating schedules
+    if (url.pathname === '/api/schedules' && request.method === 'POST') {
       try {
         const data = await request.json();
         const schedules = Array.isArray(data.schedules) ? data.schedules : [];
@@ -204,8 +204,8 @@ export default {
       }
     }
 
-    // GET /schedules - Frontend fetches schedules
-    if (url.pathname === '/schedules' && request.method === 'GET') {
+    // GET /api/schedules - Frontend fetches schedules
+    if (url.pathname === '/api/schedules' && request.method === 'GET') {
       try {
         const date = url.searchParams.get('date');
         const limit = parseInt(url.searchParams.get('limit') || '100');
