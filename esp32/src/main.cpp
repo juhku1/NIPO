@@ -372,15 +372,44 @@ void setup() {
     server.begin();
     Serial.println("✓ Web server started");
     
-    // Fetch initial prices and optimize on startup so web UI has data
+    // Check if we have prices and optimization on startup
     if (strlen(config.wifi_ssid) > 0 && WiFi.status() == WL_CONNECTED) {
-        Serial.println("\n📊 Fetching initial prices for web UI...");
-        fetchPrices();
-        Serial.println("✓ Initial prices loaded");
+        time_t now = time(nullptr);
+        bool needsJob = false;
         
-        Serial.println("\n⚙️ Running initial optimization...");
-        optimizePeriods();
-        Serial.println("✓ Initial optimization completed");
+        if (now > 1000000000) {
+            // Get today and tomorrow strings
+            char today[11], tomorrow[11];
+            struct tm* timeinfo = localtime(&now);
+            strftime(today, sizeof(today), "%Y-%m-%d", timeinfo);
+            time_t tomorrow_t = now + 86400;
+            struct tm* tomorrow_info = localtime(&tomorrow_t);
+            strftime(tomorrow, sizeof(tomorrow), "%Y-%m-%d", tomorrow_info);
+            
+            // Check if we have both today's and tomorrow's prices
+            auto todayPrices = priceAPI.getPricesForDay(today);
+            auto tomorrowPrices = priceAPI.getPricesForDay(tomorrow);
+            
+            Serial.printf("\n📊 Checking startup data availability...\n");
+            Serial.printf("  Today's prices: %d entries\n", todayPrices.size());
+            Serial.printf("  Tomorrow's prices: %d entries\n", tomorrowPrices.size());
+            Serial.printf("  Optimized periods: %d\n", optimizedPeriods.size());
+            
+            // Need job if missing prices or optimization
+            if (todayPrices.size() < 40 || tomorrowPrices.size() < 40 || optimizedPeriods.empty()) {
+                needsJob = true;
+                Serial.println("⚠️  Missing data detected, will fetch and optimize");
+            } else {
+                Serial.println("✓ Data already available, skipping initial job");
+            }
+        }
+        
+        if (needsJob) {
+            Serial.println("\n🔄 Running scheduled job on startup...");
+            logActivity("Boot job: fetching prices and optimizing");
+            runScheduledJob();
+            Serial.println("✓ Boot job completed");
+        }
         
         // Send initial telemetry to Cloudflare for debugging
         Serial.println("\n☁️ Sending boot telemetry to Cloudflare...");
