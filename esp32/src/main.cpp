@@ -1044,8 +1044,8 @@ void loadConfig() {
     config.telemetry_logging_mode = preferences.getInt("log_mode", TELEMETRY_LOG_GENERAL);
     config.telemetry_temp_deadband = preferences.getFloat("log_temp_d", 0.5f);
     config.telemetry_power_deadband = preferences.getFloat("log_pwr_d", 5.0f);
-    config.telemetry_max_interval_minutes = preferences.getInt("log_max_m", 10);
-    config.telemetry_snapshot_minutes = preferences.getInt("log_snap_m", 60);
+    config.telemetry_max_interval_minutes = preferences.getInt("log_max_m", 3);
+    config.telemetry_snapshot_minutes = preferences.getInt("log_snap_m", 20);
     config.telemetry_retention_days = preferences.getInt("log_keep_d", 7);
     if (config.telemetry_logging_mode != TELEMETRY_LOG_DETAILED) {
         config.telemetry_logging_mode = TELEMETRY_LOG_GENERAL;
