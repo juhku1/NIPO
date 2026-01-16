@@ -352,12 +352,53 @@ void setup() {
                     Serial.printf("  Current time: %s", ctime(&now));
                 } else {
                     Serial.println("✗ Time synchronization from heat pump failed");
-                    Serial.println("  Price fetching may fail!");
+                    Serial.println("  Falling back to NTP time sync...");
+                    
+                    // Configure NTP
+                    configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                    Serial.print("  Waiting for NTP sync");
+                    
+                    int retries = 0;
+                    while (time(nullptr) < 1000000000 && retries < 20) {
+                        delay(500);
+                        Serial.print(".");
+                        retries++;
+                    }
+                    Serial.println();
+                    
+                    time_t now = time(nullptr);
+                    if (now > 1000000000) {
+                        Serial.println("✓ Time synchronized from NTP");
+                        Serial.printf("  Current time: %s", ctime(&now));
+                    } else {
+                        Serial.println("✗ NTP synchronization also failed");
+                        Serial.println("  Price fetching may fail!");
+                    }
                 }
                 performInitialDevicePoll();
             } else {
-                Serial.println("\nNo heat pump configured, skipping time sync");
-                Serial.println("  Price fetching may fail without correct time!");
+                Serial.println("\nNo heat pump configured, using NTP for time sync...");
+                
+                // Configure NTP
+                configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                Serial.print("  Waiting for NTP sync");
+                
+                int retries = 0;
+                while (time(nullptr) < 1000000000 && retries < 20) {
+                    delay(500);
+                    Serial.print(".");
+                    retries++;
+                }
+                Serial.println();
+                
+                time_t now = time(nullptr);
+                if (now > 1000000000) {
+                    Serial.println("✓ Time synchronized from NTP");
+                    Serial.printf("  Current time: %s", ctime(&now));
+                } else {
+                    Serial.println("✗ Time synchronization failed");
+                    Serial.println("  Price fetching may fail!");
+                }
             }
         } else {
             Serial.println("✗ WiFi connection failed");
@@ -1150,10 +1191,9 @@ void setupWebServer() {
         
         saveConfig();
         
-        // Re-run optimization with new settings
-        Serial.println("\n⚙️ Re-running optimization with new settings...");
-        optimizePeriods();
-        Serial.println("✓ Optimization completed with new settings");
+        // Note: Settings will be applied on next scheduled run or manual "Run Now"
+        Serial.println("\n⚙️ Optimization settings updated");
+        Serial.println("   Settings will be applied on next job run");
         
         request->send(200, "application/json", "{\"success\":true}");
     });
@@ -1555,6 +1595,9 @@ String generatePriceChart(const DeviceStatus* latestStatus,
                           bool tempsFailed) {
     String chart = "<div class=\"price-chart\">";
     
+    // VAT 25.5%
+    const float VAT = 1.255;
+    
     // Get all available prices from cache
     auto allCachedPrices = priceAPI.getAllPrices();
     
@@ -1669,6 +1712,7 @@ String generatePriceChart(const DeviceStatus* latestStatus,
         
         String activeClass = (dayIndex == 0) ? " active" : "";
         chart += "<div class=\"tab-content" + activeClass + "\" id=\"day-" + String(dayIndex) + "\">";
+        chart += "<div class=\"price-info\">Hinnat sisältävät ALV 25.5%</div>";
         chart += "<div class=\"bars\">";
         
         int rowIndex = 0;
@@ -1714,9 +1758,9 @@ String generatePriceChart(const DeviceStatus* latestStatus,
             chart += "<div class=\"" + rowClass + "\">";
             chart += "<span class=\"time\">" + String(timeStr) + "</span>";
             chart += "<div class=\"bar-container\">";
-            chart += "<div class=\"bar " + colorClass + "\" data-price=\"" + String(entry.price, 2) + " c/kWh\" style=\"width: " + String(barWidth, 1) + "%\"></div>";
+            chart += "<div class=\"bar " + colorClass + "\" data-price=\"" + String(entry.price * VAT, 2) + " c/kWh (sis. ALV)\" style=\"width: " + String(barWidth, 1) + "%\"></div>";
             chart += "</div>";
-            chart += "<span class=\"price\">" + String(entry.price, 2) + "</span>";
+            chart += "<span class=\"price\">" + String(entry.price * VAT, 2) + "</span>";
             chart += "</div>";
             rowIndex++;
         }
@@ -1888,7 +1932,8 @@ void handleRoot(AsyncWebServerRequest *request) {
         .tab-button.active { background: linear-gradient(135deg, #00b4d8 0%, #0096c7 100%); color: #ffffff; }
         .tab-content { display: none; }
         .tab-content.active { display: block; }
-        .bars { max-height: 600px; overflow-y: auto; border: 1px solid #2a3a5a; border-radius: 6px; padding: 8px; background: #0a1220; display: grid; grid-template-columns: 60px 1fr 55px; gap: 0 2px; }
+        .price-info { text-align: center; font-size: 11px; color: #8a9fc8; margin-bottom: 6px; padding: 4px; background: #0f1a2e; border-radius: 4px; }
+        .bars { max-height: 900px; overflow-y: auto; border: 1px solid #2a3a5a; border-radius: 6px; padding: 8px; background: #0a1220; display: grid; grid-template-columns: 60px 1fr 55px; gap: 0 2px; }
         .bar-row { display: contents; font-size: 11px; color: #c5d0e8; }
         .bar-row.active-row .time,
         .bar-row.active-row .bar-container,
@@ -3025,6 +3070,9 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
             <!-- Optimization Settings Section -->
             <div id="optimization" class="section">
                 <h2>⚡ Optimization Parameters</h2>
+                <p style="color: #8a9fc8; font-size: 12px; margin-bottom: 16px;">
+                    Muokkaa optimointiparametreja ja tallenna. Asetukset tulevat käyttöön seuraavalla ajastetulla ajolla (klo 15:00) tai kun painat "Run Now" -nappia.
+                </p>
                 <form id="optimizationForm">
                     <label>Reduction Hours</label>
                     <input type="number" step="0.5" name="reduction_hours" value=")html" + String(config.reduction_hours, 1) + R"html(" required>
@@ -3034,7 +3082,7 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
                     <input type="number" step="0.5" name="max_period_hours" value=")html" + String(config.max_period_hours, 1) + R"html(" required>
                     <label>Min Gap Hours (between periods)</label>
                     <input type="number" step="0.5" name="min_gap_hours" value=")html" + String(config.min_gap_hours, 1) + R"html(" required>
-                    <button type="submit">Save Optimization Settings</button>
+                    <button type="submit">💾 Save Settings</button>
                 </form>
             </div>
 
@@ -3073,7 +3121,15 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
             <!-- Run Now Section -->
             <div id="run" class="section">
                 <h2>▶️ Run Optimization</h2>
-                <p style="color: #b5c5e0; margin-bottom: 20px;">Manually trigger the optimization process to fetch latest prices and update the device.</p>
+                <p style="color: #b5c5e0; margin-bottom: 12px;">
+                    Suorita optimointiprosessi välittömästi:
+                </p>
+                <ul style="color: #8a9fc8; font-size: 12px; margin-bottom: 20px; line-height: 1.6;">
+                    <li>Hakee uusimmat Nordpool-hinnat (tänään, huomenna, ylihuomenna)</li>
+                    <li>Laskee optimoidut ajanjaksot nykyisillä asetuksilla</li>
+                    <li>Päivittää lämpöpumpun ajastukset</li>
+                    <li>Lähettää datan Cloudflare D1 -tietokantaan</li>
+                </ul>
                 <button class="run-now" onclick="runOptimization()">🚀 Run Optimization Now</button>
             </div>
         </div>
@@ -3147,11 +3203,10 @@ void handleOptimizationConfig(AsyncWebServerRequest *request) {
             });
             
             if (response.ok) {
-                alert('Optimization settings saved! Refreshing home chart...');
-                localStorage.setItem('nipo-refresh-chart', Date.now().toString());
+                alert('✅ Asetukset tallennettu!\n\nUudet parametrit käytössä kun painat "Run Now" tai seuraavalla ajastetulla ajolla (klo 15:00).');
                 setTimeout(() => {
                     window.location.href = '/';
-                }, 500);
+                }, 1500);
             } else {
                 alert('Error saving optimization settings');
             }

@@ -322,22 +322,8 @@ std::vector<Period> Optimizer::optimizeMultipleDays(const std::map<String, std::
         Serial.printf("[Optimizer] Processing day %d: %s (%.1fh data)\n", 
                       dayIdx + 1, day.c_str(), dataHours);
         
-        // Special case: 3rd day and beyond - reduce hours
-        float dayTotalHours = _totalHours;
-        if (dayIdx >= 2 && _day3Hours > 0) {
-            dayTotalHours = _day3Hours;
-            Serial.printf("[Optimizer]    Using reduced hours: %.1fh (3rd+ day)\n", _day3Hours);
-        }
-        
-        // Save original total hours
-        float originalHours = _totalHours;
-        _totalHours = dayTotalHours;
-        
-        // Optimize day
+        // Optimize day with configured reduction hours
         auto periods = optimizeDay(prices);
-        
-        // Restore original hours
-        _totalHours = originalHours;
         
         if (periods.empty()) {
             Serial.printf("[Optimizer] ⚠️  WARNING: Day %s produced no periods\n", day.c_str());

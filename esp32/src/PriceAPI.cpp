@@ -117,27 +117,14 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         char* datetimeStr = semi1 + 1;
                         char* priceStr = semi2 + 1;
                         
-                        // Remove quotes from datetime: "10.01.2026 00:00" -> 10.01.2026 00:00
-                        if (datetimeStr[0] == '"') datetimeStr++;
-                        char* endQuote = strchr(datetimeStr, '"');
+                        // Remove quotes from UTC timestamp: "1767996000" -> 1767996000
+                        if (timestampStr[0] == '"') timestampStr++;
+                        char* endQuote = strchr(timestampStr, '"');
                         if (endQuote) *endQuote = '\0';
                         
-                        // Parse local datetime (DD.MM.YYYY HH:MM) into struct tm
-                        // We avoid timezone conversion entirely and use device/local time semantics.
-                        struct tm tmlocal = {0};
-                        // Day
-                        tmlocal.tm_mday = atoi(datetimeStr);
-                        // Month
-                        tmlocal.tm_mon = atoi(datetimeStr + 3) - 1;
-                        // Year
-                        tmlocal.tm_year = atoi(datetimeStr + 6) - 1900;
-                        // Hour
-                        tmlocal.tm_hour = atoi(datetimeStr + 11);
-                        // Minute
-                        tmlocal.tm_min = atoi(datetimeStr + 14);
-                        tmlocal.tm_sec = 0;
-                        // Normalize to epoch using mktime (treating values as local, matching device time)
-                        time_t timestamp = mktime(&tmlocal);
+                        // Parse UTC timestamp directly from first column
+                        // Elering provides Unix timestamp in UTC in first column
+                        time_t timestamp = atol(timestampStr);
                         
                         // Remove quotes from price: "77,53" -> 77,53
                         if (priceStr[0] == '"') priceStr++;
@@ -152,8 +139,8 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         float eurMwh = atof(priceStr);
                         float price = convertPrice(eurMwh);
                         
-                        // Create date key (YYYY-MM-DD) from local time
-                        struct tm* timeinfo = localtime(&timestamp);
+                        // Create date key (YYYY-MM-DD) from UTC time
+                        struct tm* timeinfo = gmtime(&timestamp);
                         char dateKey[11];
                         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
                         

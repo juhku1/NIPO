@@ -215,7 +215,7 @@ function updateTelemetryDisplay() {
     // Update power
     updateField('pwr', data.pwr, '%');
     
-    // Update status codes with text
+    // Update status codes with options display
     updateStatusField('st1', data.st1);
     updateStatusField('st2', data.st2);
     updateStatusField('st3', data.st3);
@@ -232,60 +232,100 @@ function updateField(fieldId, value, unit = '') {
     }
 }
 
+// Status field definitions
+const STATUS_OPTIONS = {
+    st1: {
+        1: 'Lämmitys',
+        2: 'Jäähdytys',
+        3: 'Pois päältä',
+        4: 'Sulatus',
+        5: 'Virhetila'
+    },
+    st2: {
+        0: '(ei aktiivinen)',
+        1: 'Matala',
+        2: 'Keskitaso',
+        3: 'Korkea',
+        4: 'Kesätila'
+    },
+    st3: {
+        0: 'Ei',
+        1: 'Käyttövesi',
+        2: 'LV + sähkö'
+    },
+    st4: {
+        0: 'Yötila pois',
+        1: 'Yötila aktiivinen'
+    },
+    st5: {
+        0: 'Normaalitila',
+        1: 'Säästötila aktiivinen'
+    }
+};
+
 function updateStatusField(fieldId, value) {
-    const el = document.getElementById(`${fieldId}-value`);
-    if (!el) return;
+    const currentEl = document.getElementById(`${fieldId}-current`);
+    const optionsEl = document.getElementById(`${fieldId}-options`);
     
-    const text = getStatusText(fieldId, value);
-    el.textContent = text;
+    if (!currentEl || !optionsEl) return;
+    
+    const val = value != null ? parseInt(value) : null;
+    const options = STATUS_OPTIONS[fieldId];
+    
+    if (!options) return;
+    
+    // Update current value text
+    if (val !== null && options[val]) {
+        currentEl.textContent = options[val];
+    } else if (val !== null) {
+        currentEl.textContent = `Tuntematon (${val})`;
+    } else {
+        currentEl.textContent = '--';
+    }
+    
+    // Build options list
+    let optionsHtml = '';
+    let matched = false;
+    
+    for (const [code, desc] of Object.entries(options)) {
+        const codeNum = parseInt(code);
+        const isActive = val === codeNum;
+        if (isActive) matched = true;
+        
+        const activeClass = isActive ? ' active' : '';
+        optionsHtml += `<div class="status-option${activeClass}">`;
+        optionsHtml += `<span class="code">${code}</span>`;
+        optionsHtml += `<span class="desc">${desc}</span>`;
+        optionsHtml += '</div>';
+    }
+    
+    // Add "unavailable" option
+    const unavailableStyle = val !== null ? ' style="display:none"' : '';
+    optionsHtml += `<div class="status-option unavailable"${unavailableStyle}>`;
+    optionsHtml += '<span class="desc">Ei arvoa</span>';
+    optionsHtml += '</div>';
+    
+    // Add "unknown" option
+    const unknownStyle = val === null || matched ? ' style="display:none"' : '';
+    optionsHtml += `<div class="status-option unknown"${unknownStyle}>`;
+    optionsHtml += `<span class="code">${val !== null ? val : ''}</span>`;
+    optionsHtml += '<span class="desc">Tuntematon arvo</span>';
+    optionsHtml += '</div>';
+    
+    optionsEl.innerHTML = optionsHtml;
 }
 
 function getStatusText(field, value) {
     if (value == null) return '--';
     
     const val = parseInt(value);
+    const options = STATUS_OPTIONS[field];
     
-    if (field === 'st1') {
-        const modes = {
-            0: 'Sulatustila',
-            1: 'Lämmitys käynnissä',
-            2: 'Jäähdytys käynnissä',
-            3: 'Laite pois päältä',
-            4: 'Laite pois päältä',
-            5: 'Virhetila'
-        };
-        return modes[val] || `Tuntematon (${val})`;
+    if (options && options[val]) {
+        return options[val];
     }
     
-    if (field === 'st2') {
-        const levels = {
-            0: 'Matala lämmitys',
-            1: 'Ei kapasiteettipyyntöä',
-            2: 'Matala lämmitys',
-            3: 'Keskitason lämmitys',
-            4: 'Korkea lämmitys'
-        };
-        return levels[val] || `Tuntematon (${val})`;
-    }
-    
-    if (field === 'st3') {
-        const dhw = {
-            0: 'Ei käyttövesipyyntöä',
-            1: 'Ei käyttövesipyyntöä',
-            2: 'Käyttövesi lämmitys'
-        };
-        return dhw[val] || `Tuntematon (${val})`;
-    }
-    
-    if (field === 'st4') {
-        return val === 1 ? 'Yötila aktiivinen' : 'Yötila pois';
-    }
-    
-    if (field === 'st5') {
-        return val === 1 ? 'Säästötila aktiivinen' : 'Normaalitila';
-    }
-    
-    return `${val}`;
+    return `Tuntematon (${val})`;
 }
 
 function getModeText(data) {
@@ -391,8 +431,9 @@ function renderPriceChartWithSchedules(prices, schedules) {
         priceChart.destroy();
     }
     
+    const VAT = 1.255; // 25.5% ALV
     const labels = prices.map(p => new Date(p.timestamp));
-    const values = prices.map(p => p.price); // Already in snt/kWh from API
+    const values = prices.map(p => p.price * VAT); // Add VAT to display prices
     
     // Create annotation boxes for each schedule period
     const annotations = {};
@@ -434,7 +475,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
             borderDash: [5, 5],
             label: {
                 display: true,
-                content: `Nyt: ${currentPrice.price.toFixed(2)} snt/kWh`,
+                content: `Nyt: ${(currentPrice.price * VAT).toFixed(2)} snt/kWh (sis. ALV)`,
                 position: 'end',
                 yAdjust: -10,
                 color: '#fff',
@@ -450,7 +491,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
         annotations.currentPoint = {
             type: 'point',
             xValue: now,
-            yValue: currentPrice.price,
+            yValue: currentPrice.price * VAT,
             backgroundColor: '#10b981',
             borderColor: '#fff',
             borderWidth: 2,
@@ -463,7 +504,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
         data: {
             labels: labels,
             datasets: [{
-                label: 'Sähkön hinta (€/MWh)',
+                label: 'Sähkön hinta (sis. ALV 25.5%)',
                 data: values,
                 borderColor: '#00d9ff',
                 backgroundColor: 'rgba(0, 217, 255, 0.1)',
@@ -516,7 +557,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
                     },
                     title: {
                         display: true,
-                        text: 'snt/kWh',
+                        text: 'snt/kWh (sis. ALV)',
                         color: '#fff'
                     }
                 }
@@ -663,7 +704,7 @@ function renderHistoryChart(entries, hours = 24) {
             yAxisID: 'y'
         },
         {
-            label: 'Saapuva',
+            label: 'Pyyntikäyrä',
             data: entries.map(e => getField(e, 'tep9')),
             borderColor: '#f97316',
             backgroundColor: 'rgba(249, 115, 22, 0.1)',
