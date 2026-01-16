@@ -351,7 +351,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
     }
     
     const labels = prices.map(p => new Date(p.timestamp));
-    const values = prices.map(p => p.price);
+    const values = prices.map(p => p.price * 0.1); // Convert €/MWh to snt/kWh
     
     // Create annotation boxes for each schedule period
     const annotations = {};
@@ -433,7 +433,9 @@ function renderPriceChartWithSchedules(prices, schedules) {
                         color: '#fff'
                     },
                     title: {
-                        display: false
+                        display: true,
+                        text: 'snt/kWh',
+                        color: '#fff'
                     }
                 }
             }
