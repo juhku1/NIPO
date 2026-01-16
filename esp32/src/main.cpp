@@ -1322,41 +1322,7 @@ void setupWebServer() {
         runScheduledJob();  // This will now fetch from Elering and push to Cloudflare
     });
     
-    // API: Clear history (remove history.jsonl)
-    server.on("/api/clear-history", HTTP_POST, [](AsyncWebServerRequest *request) {
-        if (LittleFS.exists("/history.jsonl")) {
-            LittleFS.remove("/history.jsonl");
-            request->send(200, "application/json", "{\"success\":true,\"message\":\"Historia tyhjennetty\"}");
-        } else {
-            request->send(200, "application/json", "{\"success\":true,\"message\":\"Historia oli jo tyhjä\"}");
-        }
-    });
     
-    // API: Get history info
-    server.on("/api/history", HTTP_GET, [](AsyncWebServerRequest *request) {
-        String response = "{";
-        
-        if (LittleFS.exists("/history.jsonl")) {
-            File file = LittleFS.open("/history.jsonl", "r");
-            size_t fileSize = file.size();
-            int lineCount = 0;
-            
-            while (file.available()) {
-                file.readStringUntil('\n');
-                lineCount++;
-            }
-            file.close();
-            
-            response += "\"exists\":true,";
-            response += "\"size\":" + String(fileSize) + ",";
-            response += "\"lines\":" + String(lineCount);
-        } else {
-            response += "\"exists\":false";
-        }
-        
-        response += "}";
-        request->send(200, "application/json", response);
-    });
 
         server.on("/api/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
             int limit = 200;
@@ -1752,9 +1718,6 @@ String generatePriceChart(const DeviceStatus* latestStatus,
     // Add Device Info tab
     int deviceTabIndex = dayIndex;
     chart += "<button class=\"tab-button\" onclick=\"switchTab(" + String(deviceTabIndex) + ")\">🌡️ Laite</button>";
-    // Add History tab
-    int historyTabIndex = deviceTabIndex + 1;
-    chart += "<button class=\"tab-button\" onclick=\"switchTab(" + String(historyTabIndex) + ")\">📜 Historia</button>";
     chart += "</div>";
     
     // Generate content for each day's tab
@@ -1903,46 +1866,8 @@ String generatePriceChart(const DeviceStatus* latestStatus,
         }
     }
     chart += "</div></div>";
-
-    chart += "<div class=\"tab-content\" id=\"day-" + String(historyTabIndex) + "\">";
-    chart += "<div class=\"history-panel\">";
-    chart += "<div class=\"history-view-toggle\">";
-    chart += "<button type=\"button\" class=\"history-view-button active\" data-history-view=\"chart\" onclick=\"setHistoryView('chart')\">Graafinäkymä</button>";
-    chart += "<button type=\"button\" class=\"history-view-button\" data-history-view=\"table\" onclick=\"setHistoryView('table')\">Rivinäkymä</button>";
-    chart += "</div>";
-    chart += "<div id=\"history-status\" class=\"history-status\">Historia ei ole vielä latautunut.</div>";
-    chart += "<div id=\"history-chart-view\" class=\"history-view active\">";
-    chart += "<canvas id=\"history-chart-canvas\" width=\"900\" height=\"500\"></canvas>";
-    chart += "<div id=\"history-chart-legend\" class=\"history-chart-legend\"></div>";
-    chart += "<div id=\"history-chart-empty\" class=\"history-chart-empty\">Ei dataa graafia varten.</div>";
-    chart += "<div id=\"history-chart-summary\" class=\"history-chart-summary\"></div>";
-    chart += "<div class=\"history-chart-controls\">";
-    chart += "<div class=\"chart-metrics\" id=\"chart-metrics\">";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"tep2\" checked> Lähtevä vesi</label>";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"tep4\" checked> Saapuva vesi</label>";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"tep1\"> Lämmönvaihdin</label>";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"tep8\"> Ulkotila</label>";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"pwr\"> Kuorma %</label>";
-    chart += "<label><input type=\"checkbox\" class=\"metric-check\" value=\"tep9\"> Lämpökäyrä</label>";
-    chart += "</div>";
-    chart += "<div class=\"chart-filter\">";
-    chart += "<label><input type=\"checkbox\" id=\"hide-zero-metrics\"> Hide 0 values</label>";
-    chart += "</div>";
-    chart += "</div>";
-    chart += "</div>";
-    chart += "<div id=\"history-table-view\" class=\"history-view\">";
-    chart += "<div class=\"history-table\">";
-    chart += "<div class=\"history-table-row header\">";
-    chart += "<span>Aika</span><span>Syy</span><span>Tila</span><span>Taso</span><span>Yhteenveto</span><span></span>";
-    chart += "</div>";
-    chart += "<div id=\"history-table-body\" class=\"history-table-body\"></div>";
-    chart += "</div>";
-    chart += "</div>";
-    chart += "</div>";
-    chart += "</div>";
     
     chart += "<div id=\"device-tab-meta\" data-device-index=\"" + String(deviceTabIndex) + "\" style=\"display:none\"></div>";
-    chart += "<div id=\"history-tab-meta\" data-history-index=\"" + String(historyTabIndex) + "\" style=\"display:none\"></div>";
     chart += "</div>";
     return chart;
 }
