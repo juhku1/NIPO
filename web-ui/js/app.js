@@ -393,6 +393,14 @@ function renderPriceChartWithSchedules(prices, schedules) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: {
+                padding: {
+                    left: 5,
+                    right: 5,
+                    top: 5,
+                    bottom: 5
+                }
+            },
             plugins: {
                 legend: {
                     display: true,
@@ -676,6 +684,14 @@ function renderHistoryChart(entries, hours = 24) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: {
+                padding: {
+                    left: 5,
+                    right: 5,
+                    top: 5,
+                    bottom: 5
+                }
+            },
             interaction: {
                 mode: 'index',
                 intersect: false
