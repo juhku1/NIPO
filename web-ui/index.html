@@ -147,6 +147,14 @@
             <div id="price-chart-container" class="chart-container">
                 <canvas id="price-chart"></canvas>
             </div>
+            
+            <!-- Price date navigation -->
+            <div class="price-date-nav">
+                <button class="date-nav-btn" onclick="changePriceDate(-1)">&#9664; Edellinen</button>
+                <span id="price-date-display"></span>
+                <button class="date-nav-btn" onclick="changePriceDate(1)">Seuraava &#9654;</button>
+            </div>
+            
             <div id="schedule-legend" class="schedule-legend"></div>
             
             <!-- Landscape controls toggle -->

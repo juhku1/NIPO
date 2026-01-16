@@ -5,6 +5,7 @@ let historyChart = null;
 let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
+let priceDate = new Date(); // Current date for price chart
 
 // Date navigation state
 let selectedDate = new Date(); // Current selected date for optimization view
@@ -125,6 +126,37 @@ function updateClock() {
 }
 setInterval(updateClock, 1000);
 updateClock();
+
+// Change price chart date
+function changePriceDate(days) {
+    priceDate.setDate(priceDate.getDate() + days);
+    fetchPrices();
+    fetchSchedules();
+}
+
+// Update price date display
+function updatePriceDateDisplay() {
+    const display = document.getElementById('price-date-display');
+    if (!display) return;
+    
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const compareDate = new Date(priceDate);
+    compareDate.setHours(0, 0, 0, 0);
+    
+    const options = { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' };
+    const dateStr = priceDate.toLocaleDateString('fi-FI', options);
+    
+    if (compareDate.getTime() === today.getTime()) {
+        display.textContent = `Tänään (${dateStr})`;
+    } else if (compareDate.getTime() === today.getTime() - 86400000) {
+        display.textContent = `Eilen (${dateStr})`;
+    } else if (compareDate.getTime() === today.getTime() + 86400000) {
+        display.textContent = `Huomenna (${dateStr})`;
+    } else {
+        display.textContent = dateStr;
+    }
+}
 
 // Fetch latest telemetry
 async function fetchLatestTelemetry() {
@@ -295,13 +327,22 @@ function updateConnectionStatus() {
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
-        const today = new Date().toISOString().split('T')[0];
-        const response = await fetch(`${API_BASE}/prices?date=${today}`);
+        const dateStr = priceDate.toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/prices?date=${dateStr}`);
         const data = await response.json();
+        
+        // Update date display
+        updatePriceDateDisplay();
         
         if (data.prices && data.prices.length > 0) {
             currentPrices = data.prices;
             renderPriceChart(data.prices);
+        } else {
+            // No data for this date
+            currentPrices = [];
+            if (priceChart) priceChart.destroy();
+            const canvas = document.getElementById('price-chart');
+            if (canvas) canvas.style.display = 'none';
         }
     } catch (error) {
         console.error('Prices fetch error:', error);
@@ -310,8 +351,8 @@ async function fetchPrices() {
 
 async function fetchSchedules() {
     try {
-        const today = new Date().toISOString().split('T')[0];
-        const response = await fetch(`${API_BASE}/schedules?date=${today}`);
+        const dateStr = priceDate.toISOString().split('T')[0];
+        const response = await fetch(`${API_BASE}/schedules?date=${dateStr}`);
         const data = await response.json();
         
         if (data.schedules && data.schedules.length > 0) {
