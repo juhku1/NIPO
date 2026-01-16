@@ -7,3 +7,4 @@ build:
   root_directory: .
 
 # No build needed - pure static HTML/CSS/JS
+# Force redeploy
