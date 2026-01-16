@@ -9,7 +9,7 @@ body {
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
     color: #ffffff;
     min-height: 100vh;
-    padding: 20px;
+    padding: 10px;
 }
 
 .container {
@@ -331,7 +331,7 @@ h1 {
 .section {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 15px;
-    padding: 25px;
+    padding: 15px;
     margin-bottom: 25px;
     backdrop-filter: blur(10px);
 }
