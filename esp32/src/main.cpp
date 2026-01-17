@@ -1309,45 +1309,134 @@ void setupWebServer() {
     
     
 
+        // API: Get telemetry from ESP32 local cache (not Cloudflare)
         server.on("/api/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
             int limit = 200;
             if (request->hasParam("limit")) {
                 limit = request->getParam("limit")->value().toInt();
             }
-            if (limit < 50) limit = 50;
-            if (limit > 500) limit = 500;
+            if (limit < 10) limit = 10;
+            if (limit > 10000) limit = 10000;
 
-            if (!config.cloudflare_enabled || strlen(config.cloudflare_telemetry_url) == 0) {
-                request->send(503, "application/json", "{\"error\":\"Cloudflare telemetry disabled\"}");
+            // Return cached device state (single latest entry for now)
+            JsonDocument doc;
+            JsonArray entries = doc["entries"].to<JsonArray>();
+            
+            if (deviceState.deviceConfigured && deviceState.statusHasData && deviceState.tempsHasData) {
+                JsonObject entry = entries.add<JsonObject>();
+                entry["timestamp"] = time(nullptr);
+                entry["device_id"] = "esp32";
+                
+                // Temperatures from TemperatureReadings
+                entry["tep1"] = deviceState.temperatures.tep1;
+                entry["tep5"] = deviceState.temperatures.tep5;
+                entry["tep6"] = deviceState.temperatures.tep6;
+                entry["tep7"] = deviceState.temperatures.tep7;
+                entry["tep9"] = deviceState.temperatures.tep9;
+                
+                // Temperatures from DeviceStatus
+                entry["tep2"] = deviceState.status.tep2;
+                entry["tep4"] = deviceState.status.tep4;
+                entry["tep8"] = deviceState.status.tep8;
+                
+                // Status
+                entry["pwr"] = deviceState.status.pwr;
+                entry["st1"] = deviceState.status.st1;
+                entry["st2"] = deviceState.status.st2;
+                entry["st3"] = deviceState.status.st3;
+                entry["st4"] = deviceState.status.st4;
+                entry["st5"] = deviceState.status.st5;
+            }
+            
+            doc["meta"]["total"] = entries.size();
+            doc["meta"]["returned"] = entries.size();
+            
+            String payload;
+            serializeJson(doc, payload);
+            request->send(200, "application/json", payload);
+        });
+
+        // API: Get prices from ESP32 local cache (15min raw data)
+        server.on("/api/prices", HTTP_GET, [](AsyncWebServerRequest *request) {
+            String date = "";
+            if (request->hasParam("date")) {
+                date = request->getParam("date")->value();
+            }
+            
+            if (date.length() == 0) {
+                request->send(400, "application/json", "{\"error\":\"Missing date parameter\"}");
                 return;
             }
-
-            if (WiFi.status() != WL_CONNECTED) {
-                request->send(503, "application/json", "{\"error\":\"ESP32 has no network connection\"}");
-                return;
+            
+            // Get raw 15min prices from cache
+            auto allRawPrices = priceAPI.getAllRawPrices();
+            
+            JsonDocument doc;
+            JsonArray prices = doc["prices"].to<JsonArray>();
+            
+            if (allRawPrices.find(date) != allRawPrices.end()) {
+                for (const auto& entry : allRawPrices[date]) {
+                    JsonObject priceObj = prices.add<JsonObject>();
+                    
+                    // Format timestamp as ISO string with Z suffix
+                    struct tm timeBuf;
+                    gmtime_r(&entry.timestamp, &timeBuf);
+                    char isoTimestamp[30];
+                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
+                    
+                    priceObj["timestamp"] = isoTimestamp;
+                    priceObj["price"] = entry.price;
+                    priceObj["area"] = "FI";
+                }
             }
+            
+            doc["count"] = prices.size();
+            
+            String payload;
+            serializeJson(doc, payload);
+            request->send(200, "application/json", payload);
+        });
 
-            WiFiClientSecure client;
-            client.setInsecure();
-            HTTPClient http;
-            String url = String(config.cloudflare_telemetry_url) + "/telemetry?limit=" + String(limit);
-
-            if (!http.begin(client, url)) {
-                request->send(502, "application/json", "{\"error\":\"Failed to initialize Cloudflare request\"}");
-                return;
+        // API: Get schedules from ESP32 optimized periods
+        server.on("/api/schedules", HTTP_GET, [](AsyncWebServerRequest *request) {
+            String date = "";
+            if (request->hasParam("date")) {
+                date = request->getParam("date")->value();
             }
-
-            int httpCode = http.GET();
-            if (httpCode <= 0) {
-                Serial.printf("[Telemetry] Cloudflare fetch failed: %s\n", http.errorToString(httpCode).c_str());
-                http.end();
-                request->send(502, "application/json", "{\"error\":\"Failed to fetch telemetry from Cloudflare\"}");
-                return;
+            
+            JsonDocument doc;
+            JsonArray schedules = doc["schedules"].to<JsonArray>();
+            
+            // Convert optimizedPeriods to schedule format
+            for (const auto& period : optimizedPeriods) {
+                struct tm startTm, endTm;
+                gmtime_r(&period.start, &startTm);
+                gmtime_r(&period.end, &endTm);
+                
+                char startDate[11], endDate[11];
+                strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTm);
+                strftime(endDate, sizeof(endDate), "%Y-%m-%d", &endTm);
+                
+                // Only include periods matching requested date
+                if (date.length() == 0 || String(startDate) == date || String(endDate) == date) {
+                    JsonObject sched = schedules.add<JsonObject>();
+                    
+                    char startISO[30], endISO[30];
+                    strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S.000Z", &startTm);
+                    strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S.000Z", &endTm);
+                    
+                    sched["start"] = startISO;
+                    sched["end"] = endISO;
+                    sched["date"] = startDate;
+                    sched["heater_state"] = 1; // Optimized period = heater ON
+                }
             }
-
-            String payload = http.getString();
-            http.end();
-            request->send(httpCode, "application/json", payload);
+            
+            doc["count"] = schedules.size();
+            
+            String payload;
+            serializeJson(doc, payload);
+            request->send(200, "application/json", payload);
         });
 
     server.on("/api/device-telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
