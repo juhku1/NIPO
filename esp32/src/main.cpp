@@ -804,6 +804,7 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     if (!telemetryLoggingEnabled()) return;
     if (timestamp < 1000000000) return;
     
+    // Use JsonDocument for heap allocation
     JsonDocument doc;
     doc["ts"] = timestamp;
     doc["mode"] = (config.telemetry_logging_mode == TELEMETRY_LOG_DETAILED) ? "detailed" : "general";
@@ -872,24 +873,32 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     // Send to Cloudflare (no local file storage)
     if (config.cloudflare_enabled && strlen(config.cloudflare_telemetry_url) > 0) {
         if (WiFi.status() == WL_CONNECTED) {
-            HTTPClient http;
-            WiFiClientSecure client;
-            client.setInsecure();
-            
-            http.begin(client, String(config.cloudflare_telemetry_url) + "/write");
-            http.addHeader("Content-Type", "application/json");
-            http.setTimeout(5000);
-            
-            String payload;
-            serializeJson(doc, payload);
-            
-            int httpCode = http.POST(payload);
-            if (httpCode <= 0) {
-                Serial.printf("[Cloudflare] Telemetry POST failed: %s\n", http.errorToString(httpCode).c_str());
-            } else {
-                Serial.printf("[Cloudflare] POST /write -> %d (reason=%s)\n", httpCode, reason);
+            // Scope-based allocation to free memory immediately after use
+            {
+                WiFiClientSecure *client = new WiFiClientSecure();
+                if (!client) {
+                    Serial.println("[Cloudflare] Failed to allocate SSL client");
+                    return;
+                }
+                client->setInsecure();
+                
+                HTTPClient http;
+                http.begin(*client, String(config.cloudflare_telemetry_url) + "/write");
+                http.addHeader("Content-Type", "application/json");
+                http.setTimeout(5000);
+                
+                String payload;
+                payload.reserve(512); // Pre-allocate reasonable size
+                serializeJson(doc, payload);
+                
+                int httpCode = http.POST(payload);
+                if (httpCode > 0) {
+                    Serial.printf("[CF] %d\n", httpCode);
+                }
+                
+                http.end();
+                delete client; // Free SSL client immediately
             }
-            http.end();
         }
     }
 }
@@ -3696,57 +3705,51 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
         const String& day = dayEntry.first;
         const auto& prices = dayEntry.second;
         
-        if (prices.empty()) {
-            Serial.printf("[DEBUG] Skipping empty day: %s\n", day.c_str());
-            continue;
+        if (prices.empty()) continue;
+        
+        // Scope each day's transmission
+        {
+            JsonDocument doc;
+            JsonArray pricesArray = doc["prices"].to<JsonArray>();
+            
+            for (const auto& entry : prices) {
+                struct tm timeBuf;
+                gmtime_r(&entry.timestamp, &timeBuf);
+                char isoTimestamp[30];
+                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
+
+                JsonObject priceObj = pricesArray.add<JsonObject>();
+                priceObj["timestamp"] = isoTimestamp;
+                priceObj["price"] = entry.price;
+                priceObj["area"] = "FI";
+            }
+            
+            String payload;
+            payload.reserve(2048);
+            serializeJson(doc, payload);
+
+            WiFiClientSecure *client = new WiFiClientSecure();
+            if (!client) continue;
+            client->setInsecure();
+
+            HTTPClient http;
+            http.begin(*client, url);
+            http.addHeader("Content-Type", "application/json");
+            http.setTimeout(15000);
+
+            int httpCode = http.POST(payload);
+            
+            if (httpCode == 200) {
+                totalSent += prices.size();
+                successfulDays++;
+            }
+            
+            http.end();
+            delete client;
         }
         
-        JsonDocument doc;
-        JsonArray pricesArray = doc["prices"].to<JsonArray>();
-        
-        for (const auto& entry : prices) {
-            struct tm timeBuf;
-            gmtime_r(&entry.timestamp, &timeBuf);
-            char isoTimestamp[30];
-            strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
-
-            JsonObject priceObj = pricesArray.add<JsonObject>();
-            priceObj["timestamp"] = isoTimestamp;
-            priceObj["price"] = entry.price;
-            priceObj["area"] = "FI";
-        }
-        
-        String payload;
-        serializeJson(doc, payload);
-        
-        Serial.printf("[DEBUG] Sending %s: %d entries, %d bytes\n", 
-                     day.c_str(), prices.size(), payload.length());
-
-        http.begin(client, url);
-        http.addHeader("Content-Type", "application/json");
-        http.setTimeout(15000);  // 15s timeout for safety
-
-        int httpCode = http.POST(payload);
-        
-        if (httpCode <= 0) {
-            Serial.printf("[Cloudflare] POST failed for %s: %s\n", 
-                         day.c_str(), http.errorToString(httpCode).c_str());
-        } else if (httpCode == 200) {
-            Serial.printf("[Cloudflare] POST /prices -> %d (%s: %d items)\n", 
-                         httpCode, day.c_str(), prices.size());
-            totalSent += prices.size();
-            successfulDays++;
-        } else {
-            Serial.printf("[Cloudflare] POST /prices -> %d (unexpected) for %s\n", 
-                         httpCode, day.c_str());
-        }
-        http.end();
-        
-        delay(100);  // Small delay between requests
+        delay(100);
     }
-    
-    Serial.printf("[DEBUG] pushPricesToCloudflare() completed: %d/%d days sent, %d total prices\n",
-                 successfulDays, allPrices.size(), totalSent);
 }
 
 void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
@@ -3754,20 +3757,21 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
     if (strlen(config.cloudflare_telemetry_url) == 0) return;
     if (periods.empty()) return;
 
-    HTTPClient http;
-    WiFiClientSecure client;
-    client.setInsecure();
+    // Scope-based allocation
+    {
+        WiFiClientSecure *client = new WiFiClientSecure();
+        if (!client) return;
+        client->setInsecure();
 
-    String url = String(config.cloudflare_telemetry_url);
-    // Replace /write or /api with /schedules
-    if (url.indexOf("/write") >= 0) {
-        url.replace("/write", "/schedules");
-    } else if (url.endsWith("/api")) {
-        url += "/schedules";
-    }
+        String url = String(config.cloudflare_telemetry_url);
+        if (url.indexOf("/write") >= 0) {
+            url.replace("/write", "/schedules");
+        } else if (url.endsWith("/api")) {
+            url += "/schedules";
+        }
 
-    JsonDocument doc;
-    JsonArray schedulesArray = doc["schedules"].to<JsonArray>();
+        JsonDocument doc;
+        JsonArray schedulesArray = doc["schedules"].to<JsonArray>();
 
     for (const auto& period : periods) {
         struct tm startTimeBuf, endTimeBuf;
@@ -3786,20 +3790,23 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
         scheduleObj["avg_price"] = period.avg_price;
     }
 
-    String payload;
-    serializeJson(doc, payload);
+        String payload;
+        payload.reserve(1024);
+        serializeJson(doc, payload);
 
-    http.begin(client, url);
-    http.addHeader("Content-Type", "application/json");
-    http.setTimeout(10000);
+        HTTPClient http;
+        http.begin(*client, url);
+        http.addHeader("Content-Type", "application/json");
+        http.setTimeout(10000);
 
-    int httpCode = http.POST(payload);
-    if (httpCode <= 0) {
-        Serial.printf("[Cloudflare] POST /schedules failed: %s\n", http.errorToString(httpCode).c_str());
-    } else {
-        Serial.printf("[Cloudflare] POST /schedules -> %d (items=%d)\n", httpCode, periods.size());
+        int httpCode = http.POST(payload);
+        if (httpCode > 0) {
+            Serial.printf("[CF/schedules] %d\n", httpCode);
+        }
+        
+        http.end();
+        delete client;
     }
-    http.end();
 }
 
 void optimizePeriods() {
