@@ -92,6 +92,10 @@ struct TelemetryLoggerState {
 
 TelemetryLoggerState telemetryLoggerState;
 
+// Background job request flags
+volatile bool requestJobRun = false;
+volatile bool requestDeviceReinit = false;
+
 // Device telemetry cache
 const unsigned long DEVICE_STATUS_POLL_INTERVAL_MS = 10000;   // 10 s for status bits / power
 const unsigned long DEVICE_TEMP_POLL_INTERVAL_MS = 30000;     // 30 s for extended temperatures
@@ -235,24 +239,46 @@ void pollDeviceState(unsigned long nowMs) {
 
     static unsigned long lastStatusPollMs = 0;
     static unsigned long lastTempPollMs = 0;
+    static int consecutiveFailures = 0;
+    static unsigned long failureBackoffMs = 0;
 
-    if (lastStatusPollMs == 0 || nowMs - lastStatusPollMs >= DEVICE_STATUS_POLL_INTERVAL_MS) {
+    // Backoff strategy: if device is unreachable, slow down polling
+    // to prevent blocking the main loop with timeout waits
+    unsigned long backoffInterval = 0;
+    if (consecutiveFailures > 0) {
+        // Progressive backoff: 1 min, 2 min, 5 min, 10 min
+        if (consecutiveFailures >= 4) {
+            backoffInterval = 600000;  // 10 minutes
+        } else if (consecutiveFailures >= 3) {
+            backoffInterval = 300000;  // 5 minutes
+        } else if (consecutiveFailures >= 2) {
+            backoffInterval = 120000;  // 2 minutes
+        } else {
+            backoffInterval = 60000;   // 1 minute
+        }
+    }
+
+    if (lastStatusPollMs == 0 || nowMs - lastStatusPollMs >= DEVICE_STATUS_POLL_INTERVAL_MS + backoffInterval) {
         lastStatusPollMs = nowMs;
         DeviceStatus status;
         if (deviceAPI->getStatus(status)) {
             cacheStatusSuccess(status);
+            consecutiveFailures = 0;  // Reset on success
         } else {
             cacheStatusFailure("Laitteen tilaa ei saatu haettua");
+            consecutiveFailures++;
         }
     }
 
-    if (lastTempPollMs == 0 || nowMs - lastTempPollMs >= DEVICE_TEMP_POLL_INTERVAL_MS) {
+    if (lastTempPollMs == 0 || nowMs - lastTempPollMs >= DEVICE_TEMP_POLL_INTERVAL_MS + backoffInterval) {
         lastTempPollMs = nowMs;
         TemperatureReadings temps;
         if (deviceAPI->getTemperatures(temps)) {
             cacheTemperatureSuccess(temps);
+            consecutiveFailures = 0;  // Reset on success
         } else {
             cacheTemperatureFailure("Lisälämpötiloja ei saatu haettua");
+            consecutiveFailures++;
         }
     }
 
@@ -487,6 +513,19 @@ void loop() {
     static int jobRetries = 0;
     
     unsigned long now = millis();
+
+    // Handle background job requests (from API calls)
+    if (requestDeviceReinit) {
+        requestDeviceReinit = false;
+        Serial.println("\n🔄 Reinitializing device connection...");
+        initializeDeviceState();
+    }
+    
+    if (requestJobRun) {
+        requestJobRun = false;
+        Serial.println("\n🚀 Manual job run requested via API");
+        runScheduledJob();
+    }
 
     // Update device telemetry cache
     pollDeviceState(now);
@@ -1191,14 +1230,10 @@ void setupWebServer() {
         
         saveConfig();
 
-        // Reinitialize device connection with new credentials (async)
+        // Reinitialize device connection with new credentials (non-blocking)
+        requestDeviceReinit = true;
+        requestJobRun = true;
         request->send(200, "application/json", "{\"success\":true}");
-        xTaskCreatePinnedToCore([](void* param) {
-            delay(100);
-            initializeDeviceState();
-            runScheduledJob();
-            vTaskDelete(NULL);
-        }, "reinitDevice", 4096, nullptr, 1, nullptr, 1);
     });
     
     // API: Save optimization configuration
@@ -1282,12 +1317,8 @@ void setupWebServer() {
     
     // API: Run job now
     server.on("/api/run", HTTP_POST, [](AsyncWebServerRequest *request) {
-        request->send(200, "application/json", "{\"success\":true,\"message\":\"Job started\"}");
-        xTaskCreatePinnedToCore([](void* param) {
-            delay(100);
-            runScheduledJob();
-            vTaskDelete(NULL);
-        }, "runJobNow", 4096, nullptr, 1, nullptr, 1);
+        requestJobRun = true;
+        request->send(200, "application/json", "{\"success\":true,\"message\":\"Job will start shortly\"}");
     });
     
     // API: Debug raw 15min prices (cache sizes)
