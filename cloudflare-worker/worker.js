@@ -145,9 +145,15 @@ export default {
           ORDER BY timestamp ASC
         `).bind(date).all();
 
+        // Ensure timestamps have Z suffix for proper UTC handling
+        const prices = result.results.map(p => ({
+          ...p,
+          timestamp: p.timestamp.endsWith('Z') ? p.timestamp : p.timestamp + 'Z'
+        }));
+
         return new Response(JSON.stringify({
-          prices: result.results,
-          count: result.results.length
+          prices: prices,
+          count: prices.length
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
@@ -221,9 +227,17 @@ export default {
         
         const result = await env.DB.prepare(query).bind(...bindings).all();
 
+        // Ensure timestamps have Z suffix for proper UTC handling
+        const schedules = result.results.map(s => ({
+          ...s,
+          start: s.start.endsWith('Z') ? s.start : s.start + 'Z',
+          end: s.end.endsWith('Z') ? s.end : s.end + 'Z',
+          created_at: s.created_at && (s.created_at.endsWith('Z') ? s.created_at : s.created_at + 'Z')
+        }));
+
         return new Response(JSON.stringify({
-          schedules: result.results,
-          count: result.results.length
+          schedules: schedules,
+          count: schedules.length
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
