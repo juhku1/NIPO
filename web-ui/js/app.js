@@ -432,7 +432,11 @@ function updateConnectionStatus() {
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
-        const dateStr = priceDate.toISOString().split('T')[0];
+        // Use local date to avoid timezone issues (UTC conversion would shift date at midnight)
+        const year = priceDate.getFullYear();
+        const month = String(priceDate.getMonth() + 1).padStart(2, '0');
+        const day = String(priceDate.getDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
         const response = await fetch(`${API_BASE}/prices?date=${dateStr}`);
         const data = await response.json();
         
@@ -456,7 +460,11 @@ async function fetchPrices() {
 
 async function fetchSchedules() {
     try {
-        const dateStr = priceDate.toISOString().split('T')[0];
+        // Use local date to avoid timezone issues
+        const year = priceDate.getFullYear();
+        const month = String(priceDate.getMonth() + 1).padStart(2, '0');
+        const day = String(priceDate.getDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
         const response = await fetch(`${API_BASE}/schedules?date=${dateStr}`);
         const data = await response.json();
         

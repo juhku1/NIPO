@@ -739,24 +739,25 @@ h1 {
 .combined-temps {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     justify-content: center;
 }
 
 .temp-row {
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
     align-items: center;
-    padding: 4px 0;
+    padding: 2px 0;
+    gap: 2px;
 }
 
 .temp-label {
-    font-size: 0.85em;
+    font-size: 0.75em;
     color: #9fb2d4;
 }
 
 .temp-value {
-    font-size: 1.4em;
+    font-size: 1.6em;
     font-weight: 700;
     color: #00d9ff;
 }
