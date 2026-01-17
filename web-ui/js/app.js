@@ -465,7 +465,7 @@ async function fetchSchedules() {
         const month = String(priceDate.getMonth() + 1).padStart(2, '0');
         const day = String(priceDate.getDate()).padStart(2, '0');
         const dateStr = `${year}-${month}-${day}`;
-        const response = await fetch(`${API_BASE}/schedules?date=${dateStr}`);
+        const response = await fetch(`${SCHEDULES_API_BASE}/schedules?date=${dateStr}`);
         const data = await response.json();
         
         if (data.schedules && data.schedules.length > 0) {
