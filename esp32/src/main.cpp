@@ -1109,15 +1109,19 @@ void startAccessPoint() {
 // ============================================================================
 
 void setupWebServer() {
-    // Root page
-    server.on("/", HTTP_GET, handleRoot);
+    // Serve static files from LittleFS
+    server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
+    
+    // Serve CSS and JS with correct MIME types
+    server.serveStatic("/css/", LittleFS, "/css/");
+    server.serveStatic("/js/", LittleFS, "/js/");
     
     // Favicon handler (prevent 500 errors)
     server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(204); // No Content
     });
     
-    // Configuration pages
+    // Settings page (ESP32-specific, redirect from old routes)
     server.on("/network", HTTP_GET, handleOptimizationConfig);  // Redirect to combined settings
     server.on("/optimization", HTTP_GET, handleOptimizationConfig);
     server.on("/log", HTTP_GET, handleActivityLog);

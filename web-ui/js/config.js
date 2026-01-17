@@ -1,5 +1,11 @@
 // API Configuration
-// Always use Cloudflare D1 database (not ESP32 directly)
-const API_BASE = 'https://telemetri-api.juhku1.workers.dev/api';
+// Auto-detect if running on ESP32 local network or hosted version
+const isLocalESP32 = window.location.hostname.match(/^192\.168\.|^10\.|^172\.(1[6-9]|2[0-9]|3[01])\.|\.local$/) || 
+                     window.location.hostname === 'localhost' ||
+                     window.location.hostname === 'esp32.local';
 
-console.log('[CONFIG] API Base:', API_BASE);
+const API_BASE = isLocalESP32 ? '' : 'https://telemetri-api.juhku1.workers.dev/api';
+
+console.log('[CONFIG] Running on:', isLocalESP32 ? 'ESP32 (local)' : 'Cloudflare (hosted)');
+console.log('[CONFIG] API Base:', API_BASE || 'Same origin (ESP32)');
+
