@@ -1327,25 +1327,34 @@ void setupWebServer() {
                 entry["timestamp"] = time(nullptr);
                 entry["device_id"] = "esp32";
                 
-                // Temperatures from TemperatureReadings
-                entry["tep1"] = deviceState.temperatures.tep1;
-                entry["tep5"] = deviceState.temperatures.tep5;
-                entry["tep6"] = deviceState.temperatures.tep6;
-                entry["tep7"] = deviceState.temperatures.tep7;
-                entry["tep9"] = deviceState.temperatures.tep9;
+                // Helper to parse numeric value from string like " 26.1°C" or "45%"
+                auto parseNumber = [](const String& str) -> float {
+                    String clean = str;
+                    clean.trim();
+                    clean.replace("°C", "");
+                    clean.replace("%", "");
+                    return clean.toFloat();
+                };
                 
-                // Temperatures from DeviceStatus
-                entry["tep2"] = deviceState.status.tep2;
-                entry["tep4"] = deviceState.status.tep4;
-                entry["tep8"] = deviceState.status.tep8;
+                // Temperatures from TemperatureReadings (parse from strings)
+                entry["tep1"] = parseNumber(deviceState.temperatures.tep1);
+                entry["tep5"] = parseNumber(deviceState.temperatures.tep5);
+                entry["tep6"] = parseNumber(deviceState.temperatures.tep6);
+                entry["tep7"] = parseNumber(deviceState.temperatures.tep7);
+                entry["tep9"] = parseNumber(deviceState.temperatures.tep9);
                 
-                // Status
-                entry["pwr"] = deviceState.status.pwr;
-                entry["st1"] = deviceState.status.st1;
-                entry["st2"] = deviceState.status.st2;
-                entry["st3"] = deviceState.status.st3;
-                entry["st4"] = deviceState.status.st4;
-                entry["st5"] = deviceState.status.st5;
+                // Temperatures from DeviceStatus (parse from strings)
+                entry["tep2"] = parseNumber(deviceState.status.tep2);
+                entry["tep4"] = parseNumber(deviceState.status.tep4);
+                entry["tep8"] = parseNumber(deviceState.status.tep8);
+                
+                // Status (parse power as number, st values as integers)
+                entry["pwr"] = parseNumber(deviceState.status.pwr);
+                entry["st1"] = deviceState.status.st1.toInt();
+                entry["st2"] = deviceState.status.st2.toInt();
+                entry["st3"] = deviceState.status.st3.toInt();
+                entry["st4"] = deviceState.status.st4.toInt();
+                entry["st5"] = deviceState.status.st5.toInt();
             }
             
             doc["meta"]["total"] = entries.size();
@@ -1429,6 +1438,11 @@ void setupWebServer() {
                     sched["end"] = endISO;
                     sched["date"] = startDate;
                     sched["heater_state"] = 1; // Optimized period = heater ON
+                    
+                    // Calculate duration in hours
+                    float duration_hours = (period.end - period.start) / 3600.0;
+                    sched["duration_hours"] = duration_hours;
+                    sched["avg_price"] = period.avg_price;
                 }
             }
             
