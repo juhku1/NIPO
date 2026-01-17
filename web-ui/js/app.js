@@ -466,6 +466,19 @@ async function fetchSchedules() {
         const day = String(priceDate.getDate()).padStart(2, '0');
         const dateStr = `${year}-${month}-${day}`;
         const response = await fetch(`${SCHEDULES_API_BASE}/schedules?date=${dateStr}`);
+        
+        if (!response.ok) {
+            console.warn(`[SCHEDULES] API returned ${response.status}, skipping schedules display`);
+            if (response.status === 500) {
+                console.warn('[SCHEDULES] Hint: D1 schedules table may not exist. Run schema.sql in Cloudflare Dashboard.');
+            }
+            currentSchedules = [];
+            if (currentPrices.length > 0) {
+                renderPriceChart(currentPrices);
+            }
+            return;
+        }
+        
         const data = await response.json();
         
         if (data.schedules && data.schedules.length > 0) {
@@ -475,7 +488,11 @@ async function fetchSchedules() {
             }
         }
     } catch (error) {
-        console.error('Schedules fetch error:', error);
+        console.error('[SCHEDULES] Fetch error:', error);
+        currentSchedules = [];
+        if (currentPrices.length > 0) {
+            renderPriceChart(currentPrices);
+        }
     }
 }
 
