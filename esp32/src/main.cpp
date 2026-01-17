@@ -1109,13 +1109,6 @@ void startAccessPoint() {
 // ============================================================================
 
 void setupWebServer() {
-    // Serve static files from LittleFS
-    server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
-    
-    // Serve CSS and JS with correct MIME types
-    server.serveStatic("/css/", LittleFS, "/css/");
-    server.serveStatic("/js/", LittleFS, "/js/");
-    
     // Favicon handler (prevent 500 errors)
     server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest *request){
         request->send(204); // No Content
@@ -1559,6 +1552,11 @@ void setupWebServer() {
         serializeJson(doc, payload);
         request->send(200, "application/json", payload);
     });
+    
+    // Serve static files from LittleFS (MUST BE LAST - catches all remaining routes)
+    server.serveStatic("/css/", LittleFS, "/css/");
+    server.serveStatic("/js/", LittleFS, "/js/");
+    server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
 }
 
 struct StatusOption {
