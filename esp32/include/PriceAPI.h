@@ -47,6 +47,9 @@ public:
     // Clear cache
     void clearCache();
     
+    // Remove old prices (older than N days)
+    void cleanOldPrices(int keepDays = 3);
+    
     // History management (JSONL format)
     bool loadPricesFromHistory(const char* date);
     void appendPriceToHistory(const PriceEntry& entry, const char* date);

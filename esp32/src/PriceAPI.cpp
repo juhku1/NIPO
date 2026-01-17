@@ -63,21 +63,56 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
     // 09.01.2026;00:00;14.52
     // 09.01.2026;00:15;15.20
     // ...
-    // Optimized: Use C-string pointer, single pass O(n), aggregate 15min->30min
+    // Strategy: First pass to detect dates, clear those dates, then second pass to parse
     
     Serial.println("[PriceAPI] ┌─ CSV Parsing Started");
     Serial.printf("[PriceAPI] │  CSV size: %d bytes\n", csv.length());
     unsigned long parseStart = millis();
     
+    // FIRST PASS: Detect which dates are in this CSV
+    std::set<String> datesToUpdate;
+    const char* ptr = csv.c_str();
+    int previewLines = 0;
+    
+    while (*ptr && previewLines < 200) {  // Check first 200 lines to find dates
+        // Find timestamp field (first field after header)
+        if (*ptr == '"' && *(ptr+1) >= '0' && *(ptr+1) <= '9') {
+            char timestampStr[20] = {0};
+            ptr++; // Skip opening quote
+            int i = 0;
+            while (*ptr && *ptr != '"' && i < 19) {
+                timestampStr[i++] = *ptr++;
+            }
+            
+            time_t timestamp = atol(timestampStr);
+            if (timestamp > 1000000000) {  // Valid Unix timestamp
+                struct tm* timeinfo = gmtime(&timestamp);
+                char dateKey[11];
+                strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
+                datesToUpdate.insert(String(dateKey));
+            }
+        }
+        
+        // Skip to next line
+        while (*ptr && *ptr != '\n') ptr++;
+        if (*ptr == '\n') ptr++;
+        previewLines++;
+    }
+    
+    // Clear detected dates from cache
+    for (const String& date : datesToUpdate) {
+        Serial.printf("[PriceAPI] │  Clearing cache for date: %s\n", date.c_str());
+        _raw15Cache[date].clear();
+        _priceCache[date].clear();
+    }
+    
+    // SECOND PASS: Parse and store all data
     const char* data = csv.c_str();
     const char* lineStart = data;
-    const char* ptr = data;
+    ptr = data;
     
     int lineCount = 0;
     int priceCount = 0;
-    
-    // Track which dates we're updating to clear old data
-    std::set<String> updatedDates;
     
     // Buffer for aggregating 2x15min -> 30min (device)
     bool hasPendingPrice = false;
@@ -147,14 +182,7 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         struct tm* timeinfo = gmtime(&timestamp);
                         char dateKey[11];
                         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
-                        
-                        // Clear old data for this date on first encounter
                         String dateKeyStr(dateKey);
-                        if (updatedDates.find(dateKeyStr) == updatedDates.end()) {
-                            updatedDates.insert(dateKeyStr);
-                            _raw15Cache[dateKeyStr].clear();
-                            _priceCache[dateKeyStr].clear();
-                        }
                         
                         // Store raw 15min entry for cloud
                         PriceEntry rawEntry;
@@ -336,6 +364,37 @@ std::map<String, std::vector<PriceEntry>> PriceAPI::getAllRawPrices() {
 void PriceAPI::clearCache() {
     _priceCache.clear();
     _raw15Cache.clear();
+}
+
+void PriceAPI::cleanOldPrices(int keepDays) {
+    time_t now = time(nullptr);
+    time_t cutoffTime = now - (keepDays * 86400);  // keepDays days ago
+    
+    // Remove dates older than cutoff
+    for (auto it = _priceCache.begin(); it != _priceCache.end(); ) {
+        if (!it->second.empty()) {
+            // Check if all prices in this day are old
+            time_t latestInDay = it->second.back().timestamp;
+            if (latestInDay < cutoffTime) {
+                Serial.printf("[PriceAPI] Removing old date from cache: %s\n", it->first.c_str());
+                it = _priceCache.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+    
+    // Same for raw cache
+    for (auto it = _raw15Cache.begin(); it != _raw15Cache.end(); ) {
+        if (!it->second.empty()) {
+            time_t latestInDay = it->second.back().timestamp;
+            if (latestInDay < cutoffTime) {
+                it = _raw15Cache.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
 }
 
 // ============================================================================
