@@ -1598,8 +1598,8 @@ String generatePriceChart(const DeviceStatus* latestStatus,
     // VAT 25.5%
     const float VAT = 1.255;
     
-    // Get all available prices from cache
-    auto allCachedPrices = priceAPI.getAllPrices();
+    // Get all available prices from cache (use RAW 15min data for accurate chart)
+    auto allCachedPrices = priceAPI.getAllRawPrices();
     
     // Combine all prices in chronological order (for min/max calculation)
     std::vector<PriceEntry> allPrices;
