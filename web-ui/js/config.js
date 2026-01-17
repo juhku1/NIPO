@@ -4,8 +4,8 @@ const isLocalESP32 = window.location.hostname.match(/^192\.168\.|^10\.|^172\.(1[
                      window.location.hostname === 'localhost' ||
                      window.location.hostname === 'esp32.local';
 
-const API_BASE = isLocalESP32 ? '' : 'https://telemetri-api.juhku1.workers.dev/api';
+const API_BASE = isLocalESP32 ? '/api' : 'https://telemetri-api.juhku1.workers.dev/api';
 
 console.log('[CONFIG] Running on:', isLocalESP32 ? 'ESP32 (local)' : 'Cloudflare (hosted)');
-console.log('[CONFIG] API Base:', API_BASE || 'Same origin (ESP32)');
+console.log('[CONFIG] API Base:', API_BASE);
 
