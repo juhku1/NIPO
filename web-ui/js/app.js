@@ -678,9 +678,9 @@ async function fetchTelemetryHistory(hours = 24) {
         console.log(`[HISTORY] Fetching telemetry for ${hours}h...`);
         // Fetch maximum amount of data and filter by time
         const limit = 10000;
-        console.log(`[HISTORY] Limit: ${limit} entries, URL: ${API_BASE}/telemetry?limit=${limit}`);
+        console.log(`[HISTORY] Limit: ${limit} entries, URL: ${HISTORY_API_BASE}/telemetry?limit=${limit}`);
         
-        const response = await fetch(`${API_BASE}/telemetry?limit=${limit}`);
+        const response = await fetch(`${HISTORY_API_BASE}/telemetry?limit=${limit}`);
         console.log(`[HISTORY] Response status: ${response.status}`);
         
         const data = await response.json();
