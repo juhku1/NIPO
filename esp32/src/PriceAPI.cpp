@@ -63,18 +63,18 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
     // 09.01.2026;00:00;14.52
     // 09.01.2026;00:15;15.20
     // ...
-    // Strategy: First pass to detect dates, clear those dates, then second pass to parse
+    // Strategy: Collect exact timestamps from CSV, remove only those, then parse and add
     
     Serial.println("[PriceAPI] ┌─ CSV Parsing Started");
     Serial.printf("[PriceAPI] │  CSV size: %d bytes\n", csv.length());
     unsigned long parseStart = millis();
     
-    // FIRST PASS: Detect which dates are in this CSV
-    std::set<String> datesToUpdate;
+    // FIRST PASS: Collect all timestamps that will be in this CSV
+    std::set<time_t> timestampsToReplace;
     const char* ptr = csv.c_str();
     int previewLines = 0;
     
-    while (*ptr && previewLines < 200) {  // Check first 200 lines to find dates
+    while (*ptr && previewLines < 500) {  // Scan more lines to get all timestamps
         // Find timestamp field (first field after header)
         if (*ptr == '"' && *(ptr+1) >= '0' && *(ptr+1) <= '9') {
             char timestampStr[20] = {0};
@@ -86,10 +86,7 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
             
             time_t timestamp = atol(timestampStr);
             if (timestamp > 1000000000) {  // Valid Unix timestamp
-                struct tm* timeinfo = gmtime(&timestamp);
-                char dateKey[11];
-                strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
-                datesToUpdate.insert(String(dateKey));
+                timestampsToReplace.insert(timestamp);
             }
         }
         
@@ -99,12 +96,43 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
         previewLines++;
     }
     
-    // Clear detected dates from cache
-    for (const String& date : datesToUpdate) {
-        Serial.printf("[PriceAPI] │  Clearing cache for date: %s\n", date.c_str());
-        _raw15Cache[date].clear();
-        _priceCache[date].clear();
+    Serial.printf("[PriceAPI] │  Found %d unique timestamps to update\n", timestampsToReplace.size());
+    
+    // Remove only those specific timestamps from cache
+    std::map<String, std::vector<PriceEntry>> newRawCache;
+    std::map<String, std::vector<PriceEntry>> newPriceCache;
+    
+    // Copy existing data, excluding timestamps that will be replaced
+    for (const auto& dayEntry : _raw15Cache) {
+        for (const auto& entry : dayEntry.second) {
+            if (timestampsToReplace.find(entry.timestamp) == timestampsToReplace.end()) {
+                // Keep this entry (not being replaced)
+                newRawCache[dayEntry.first].push_back(entry);
+            }
+        }
     }
+    
+    for (const auto& dayEntry : _priceCache) {
+        for (const auto& entry : dayEntry.second) {
+            // For 30min aggregated prices, check if timestamp is being replaced
+            // (allow 30min tolerance for aggregation matching)
+            bool shouldKeep = true;
+            for (time_t ts : timestampsToReplace) {
+                if (abs((long)(entry.timestamp - ts)) < 1800) {  // Within 30 min
+                    shouldKeep = false;
+                    break;
+                }
+            }
+            if (shouldKeep) {
+                newPriceCache[dayEntry.first].push_back(entry);
+            }
+        }
+    }
+    
+    _raw15Cache = newRawCache;
+    _priceCache = newPriceCache;
+    
+    Serial.printf("[PriceAPI] │  Removed old entries, kept existing data outside update range\n");
     
     // SECOND PASS: Parse and store all data
     const char* data = csv.c_str();
