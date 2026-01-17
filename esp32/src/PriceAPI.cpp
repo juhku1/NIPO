@@ -4,6 +4,7 @@
 
 #include "PriceAPI.h"
 #include <time.h>
+#include <set>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include "esp_task_wdt.h"
@@ -75,6 +76,9 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
     int lineCount = 0;
     int priceCount = 0;
     
+    // Track which dates we're updating to clear old data
+    std::set<String> updatedDates;
+    
     // Buffer for aggregating 2x15min -> 30min (device)
     bool hasPendingPrice = false;
     float pendingPrice = 0;
@@ -144,11 +148,19 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         char dateKey[11];
                         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
                         
+                        // Clear old data for this date on first encounter
+                        String dateKeyStr(dateKey);
+                        if (updatedDates.find(dateKeyStr) == updatedDates.end()) {
+                            updatedDates.insert(dateKeyStr);
+                            _raw15Cache[dateKeyStr].clear();
+                            _priceCache[dateKeyStr].clear();
+                        }
+                        
                         // Store raw 15min entry for cloud
                         PriceEntry rawEntry;
                         rawEntry.timestamp = timestamp;
                         rawEntry.price = price;
-                        _raw15Cache[String(dateKey)].push_back(rawEntry);
+                        _raw15Cache[dateKeyStr].push_back(rawEntry);
 
                         // Aggregate 2x15min -> 30min for device
                         if (!hasPendingPrice) {
