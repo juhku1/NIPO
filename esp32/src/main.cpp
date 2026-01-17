@@ -1126,6 +1126,38 @@ void setupWebServer() {
     server.on("/optimization", HTTP_GET, handleOptimizationConfig);
     server.on("/log", HTTP_GET, handleActivityLog);
     
+    // API: Get current configuration
+    server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest *request) {
+        JsonDocument doc;
+        
+        // Network settings (without sensitive data)
+        doc["wifi_ssid"] = config.wifi_ssid;
+        doc["wifi_connected"] = (WiFi.status() == WL_CONNECTED);
+        doc["device_ip"] = config.device_ip;
+        doc["device_username"] = config.device_username;
+        
+        // Optimization settings
+        doc["reduction_hours"] = config.reduction_hours;
+        doc["max_periods"] = config.max_periods;
+        doc["max_period_hours"] = config.max_period_hours;
+        doc["min_gap_hours"] = config.min_gap_hours;
+        doc["schedule_hour"] = config.schedule_hour;
+        doc["schedule_minute"] = config.schedule_minute;
+        
+        // System info
+        doc["led_brightness"] = config.led_brightness;
+        doc["cloudflare_enabled"] = config.cloudflare_enabled;
+        doc["cloudflare_url"] = config.cloudflare_telemetry_url;
+        
+        // Device status
+        doc["heap_free"] = ESP.getFreeHeap();
+        doc["uptime_seconds"] = millis() / 1000;
+        
+        String response;
+        serializeJson(doc, response);
+        request->send(200, "application/json", response);
+    });
+    
     // API: Save network configuration
     server.on("/api/network", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {

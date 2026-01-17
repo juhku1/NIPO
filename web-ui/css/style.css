@@ -34,7 +34,6 @@ body {
 .header-right {
     display: flex;
     align-items: center;
-    gap: 10px;
 }
 
 /* Header */
@@ -100,26 +99,6 @@ h1 {
 .status-badge.disconnected {
     background: rgba(239, 68, 68, 0.2);
     color: #ef4444;
-}
-
-/* Settings link (ESP32 only) */
-.settings-link {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.1);
-    color: #00d9ff;
-    text-decoration: none;
-    transition: all 0.3s ease;
-    margin-left: 10px;
-}
-
-.settings-link:hover {
-    background: rgba(0, 217, 255, 0.2);
-    transform: rotate(90deg);
 }
 
 /* Mobile: Keep two columns but adjust sizes */
@@ -1047,5 +1026,191 @@ h1 {
     
     .legend-label {
         font-size: 0.9em;
+    }
+}
+/* ========================================================================
+   SETTINGS PAGE (ESP32 only)
+   ======================================================================== */
+
+#settings-container {
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+.settings-loading,
+.settings-unavailable,
+.settings-error {
+    text-align: center;
+    padding: 40px 20px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    margin: 20px 0;
+}
+
+.settings-unavailable h2,
+.settings-error h2 {
+    margin-bottom: 15px;
+    font-size: 1.8em;
+}
+
+.settings-unavailable p,
+.settings-error p {
+    margin: 10px 0;
+    opacity: 0.9;
+}
+
+.settings-unavailable code {
+    background: rgba(0, 217, 255, 0.2);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-family: 'Courier New', monospace;
+}
+
+#settings-container h2 {
+    text-align: center;
+    margin-bottom: 30px;
+    font-size: 2em;
+}
+
+.settings-group {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.settings-group h3 {
+    font-size: 1.3em;
+    margin-bottom: 15px;
+    color: #00d9ff;
+    border-bottom: 2px solid rgba(0, 217, 255, 0.3);
+    padding-bottom: 8px;
+}
+
+.setting-item {
+    margin-bottom: 15px;
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 15px;
+    align-items: center;
+}
+
+.setting-item label {
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.setting-item input[type="text"],
+.setting-item input[type="password"],
+.setting-item input[type="number"],
+.setting-item input[type="time"] {
+    padding: 10px;
+    border: 2px solid rgba(0, 217, 255, 0.3);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+    font-size: 1em;
+    width: 100%;
+}
+
+.setting-item input[type="text"]:focus,
+.setting-item input[type="password"]:focus,
+.setting-item input[type="number"]:focus,
+.setting-item input[type="time"]:focus {
+    outline: none;
+    border-color: #00d9ff;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.setting-item input[type="range"] {
+    width: 100%;
+}
+
+.setting-item output {
+    background: rgba(0, 217, 255, 0.2);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-weight: bold;
+    min-width: 50px;
+    text-align: center;
+    display: inline-block;
+}
+
+.setting-item input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+}
+
+.setting-hint {
+    grid-column: 2;
+    font-size: 0.85em;
+    opacity: 0.7;
+    font-style: italic;
+}
+
+.status-value {
+    font-weight: bold;
+    color: #00d9ff;
+}
+
+.settings-actions {
+    display: flex;
+    gap: 15px;
+    margin-top: 30px;
+    justify-content: center;
+}
+
+.save-settings-btn,
+.run-now-btn {
+    padding: 15px 30px;
+    font-size: 1.1em;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: all 0.3s;
+}
+
+.save-settings-btn {
+    background: linear-gradient(135deg, #00d9ff, #667eea);
+    color: #fff;
+}
+
+.save-settings-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px rgba(0, 217, 255, 0.4);
+}
+
+.run-now-btn {
+    background: linear-gradient(135deg, #f093fb, #f5576c);
+    color: #fff;
+}
+
+.run-now-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px rgba(245, 87, 108, 0.4);
+}
+
+@media (max-width: 768px) {
+    .setting-item {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+    
+    .setting-hint {
+        grid-column: 1;
+        margin-top: -5px;
+    }
+    
+    .settings-actions {
+        flex-direction: column;
+    }
+    
+    .save-settings-btn,
+    .run-now-btn {
+        width: 100%;
     }
 }

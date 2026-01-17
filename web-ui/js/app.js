@@ -1038,6 +1038,10 @@ async function initDashboard() {
     await fetchTelemetryHistory(currentTimeRange);
     console.log('[INIT] Telemetry history fetched');
     
+    // Load settings (ESP32 only)
+    loadSettings();
+    console.log('[INIT] Settings loaded');
+    
     // Initialize tabs
     initTabs();
     console.log('[INIT] Tabs initialized');
@@ -1170,6 +1174,254 @@ function initLandscapeToggle() {
             }
         });
     });
+}
+
+// ========================================================================
+// SETTINGS (ESP32 only)
+// ========================================================================
+
+async function loadSettings() {
+    const container = document.getElementById('settings-container');
+    
+    // Check if running on ESP32
+    if (!isLocalESP32) {
+        container.innerHTML = `
+            <div class="settings-unavailable">
+                <h2>⚙️ Asetukset</h2>
+                <p>Asetukset ovat saatavilla vain ESP32:n paikallisessa käyttöliittymässä.</p>
+                <p>Avaa käyttöliittymä osoitteesta <code>http://192.168.x.x</code></p>
+            </div>
+        `;
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/config`);
+        const config = await response.json();
+        
+        container.innerHTML = `
+            <h2>⚙️ ESP32 Asetukset</h2>
+            
+            <div class="settings-group">
+                <h3>🌐 Verkko</h3>
+                <div class="setting-item">
+                    <label>WiFi SSID:</label>
+                    <input type="text" id="wifi_ssid" value="${config.wifi_ssid || ''}" placeholder="WiFi-verkon nimi">
+                </div>
+                <div class="setting-item">
+                    <label>WiFi salasana:</label>
+                    <input type="password" id="wifi_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                </div>
+                <div class="setting-item">
+                    <label>WiFi tila:</label>
+                    <span class="status-value">${config.wifi_connected ? '✅ Yhdistetty' : '❌ Ei yhteyttä'}</span>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>🌡️ Lämpöpumppu</h3>
+                <div class="setting-item">
+                    <label>Laitteen IP:</label>
+                    <input type="text" id="device_ip" value="${config.device_ip || ''}" placeholder="192.168.x.x">
+                </div>
+                <div class="setting-item">
+                    <label>Käyttäjänimi:</label>
+                    <input type="text" id="device_username" value="${config.device_username || 'admin'}" placeholder="admin">
+                </div>
+                <div class="setting-item">
+                    <label>Salasana:</label>
+                    <input type="password" id="device_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>🔧 Optimointi</h3>
+                <div class="setting-item">
+                    <label>Alennustunnit/vrk:</label>
+                    <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
+                    <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
+                </div>
+                <div class="setting-item">
+                    <label>Max jaksoja/vrk:</label>
+                    <input type="number" id="max_periods" value="${config.max_periods || 4}" min="1" max="10">
+                    <span class="setting-hint">Kuinka moneen jaksoon vähennetään</span>
+                </div>
+                <div class="setting-item">
+                    <label>Max jakson pituus (h):</label>
+                    <input type="number" id="max_period_hours" value="${config.max_period_hours || 6}" min="0.5" max="12" step="0.5">
+                    <span class="setting-hint">Pisimmän jakson maksimipituus</span>
+                </div>
+                <div class="setting-item">
+                    <label>Min väli jaksojen välillä (h):</label>
+                    <input type="number" id="min_gap_hours" value="${config.min_gap_hours || 0}" min="0" max="12" step="0.5">
+                    <span class="setting-hint">Vähimmäisväli peräkkäisten jaksojen välillä</span>
+                </div>
+                <div class="setting-item">
+                    <label>Optimointi kellonaika:</label>
+                    <input type="time" id="schedule_time" value="${String(config.schedule_hour || 15).padStart(2, '0')}:${String(config.schedule_minute || 0).padStart(2, '0')}">
+                    <span class="setting-hint">Milloin optimointi ajetaan päivittäin</span>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>💡 LED</h3>
+                <div class="setting-item">
+                    <label>Kirkkaus (0-100):</label>
+                    <input type="range" id="led_brightness" value="${config.led_brightness || 20}" min="0" max="100">
+                    <output id="led_brightness_value">${config.led_brightness || 20}</output>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>☁️ Cloudflare</h3>
+                <div class="setting-item">
+                    <label>
+                        <input type="checkbox" id="cloudflare_enabled" ${config.cloudflare_enabled ? 'checked' : ''}>
+                        Lähetä data Cloudflareen
+                    </label>
+                </div>
+                <div class="setting-item">
+                    <label>API URL:</label>
+                    <input type="text" id="cloudflare_url" value="${config.cloudflare_url || ''}" placeholder="https://...">
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>📊 Järjestelmätiedot</h3>
+                <div class="setting-item">
+                    <label>Vapaa muisti:</label>
+                    <span class="status-value">${Math.round(config.heap_free / 1024)} KB</span>
+                </div>
+                <div class="setting-item">
+                    <label>Toiminta-aika:</label>
+                    <span class="status-value">${Math.floor(config.uptime_seconds / 3600)}h ${Math.floor((config.uptime_seconds % 3600) / 60)}min</span>
+                </div>
+            </div>
+            
+            <div class="settings-actions">
+                <button class="save-settings-btn" onclick="saveSettings()">💾 Tallenna asetukset</button>
+                <button class="run-now-btn" onclick="runOptimizationNow()">▶️ Aja optimointi nyt</button>
+            </div>
+        `;
+        
+        // LED brightness slider live update
+        const brightnessSlider = document.getElementById('led_brightness');
+        const brightnessOutput = document.getElementById('led_brightness_value');
+        brightnessSlider.addEventListener('input', (e) => {
+            brightnessOutput.textContent = e.target.value;
+        });
+        
+    } catch (error) {
+        console.error('[SETTINGS] Failed to load:', error);
+        container.innerHTML = `
+            <div class="settings-error">
+                <h2>❌ Virhe</h2>
+                <p>Asetusten lataus epäonnistui: ${error.message}</p>
+            </div>
+        `;
+    }
+}
+
+async function saveSettings() {
+    if (!isLocalESP32) {
+        alert('Asetukset voi tallentaa vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    try {
+        // Network settings
+        const networkData = {
+            wifi_ssid: document.getElementById('wifi_ssid').value,
+            device_ip: document.getElementById('device_ip').value,
+            device_username: document.getElementById('device_username').value
+        };
+        
+        const wifiPassword = document.getElementById('wifi_password').value;
+        if (wifiPassword) networkData.wifi_password = wifiPassword;
+        
+        const devicePassword = document.getElementById('device_password').value;
+        if (devicePassword) networkData.device_password = devicePassword;
+        
+        // Optimization settings
+        const [scheduleHour, scheduleMinute] = document.getElementById('schedule_time').value.split(':');
+        const optimizationData = {
+            reduction_hours: parseFloat(document.getElementById('reduction_hours').value),
+            max_periods: parseInt(document.getElementById('max_periods').value),
+            max_period_hours: parseFloat(document.getElementById('max_period_hours').value),
+            min_gap_hours: parseFloat(document.getElementById('min_gap_hours').value),
+            schedule_hour: parseInt(scheduleHour),
+            schedule_minute: parseInt(scheduleMinute)
+        };
+        
+        // LED settings
+        const ledData = {
+            brightness: parseInt(document.getElementById('led_brightness').value)
+        };
+        
+        // Cloudflare settings
+        const cloudflareData = {
+            enabled: document.getElementById('cloudflare_enabled').checked,
+            url: document.getElementById('cloudflare_url').value
+        };
+        
+        // Save all settings (parallel requests)
+        await Promise.all([
+            fetch(`${API_BASE}/network`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(networkData)
+            }),
+            fetch(`${API_BASE}/optimization`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(optimizationData)
+            }),
+            fetch(`${API_BASE}/led`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(ledData)
+            }),
+            fetch(`${API_BASE}/cloudflare`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(cloudflareData)
+            })
+        ]);
+        
+        alert('✅ Asetukset tallennettu!');
+        
+        // Reload settings to show updated values
+        setTimeout(() => loadSettings(), 500);
+        
+    } catch (error) {
+        console.error('[SETTINGS] Save failed:', error);
+        alert('❌ Asetusten tallennus epäonnistui: ' + error.message);
+    }
+}
+
+async function runOptimizationNow() {
+    if (!isLocalESP32) {
+        alert('Optimointi voidaan ajaa vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    if (!confirm('Aja optimointi nyt? Tämä hakee hinnat ja päivittää lämpöpumpun ajastimet.')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/run`, { method: 'POST' });
+        const data = await response.json();
+        
+        if (data.success) {
+            alert('✅ Optimointi käynnistetty! Tarkista sarja-portin logi.');
+        } else {
+            alert('⚠️ ' + (data.message || 'Optimointi käynnistetty taustalla'));
+        }
+    } catch (error) {
+        console.error('[SETTINGS] Run optimization failed:', error);
+        alert('❌ Optimoinnin käynnistys epäonnistui: ' + error.message);
+    }
 }
 
 // Start when DOM is ready
