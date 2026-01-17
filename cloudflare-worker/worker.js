@@ -216,23 +216,26 @@ export default {
         const date = url.searchParams.get('date');
         const limit = parseInt(url.searchParams.get('limit') || '100');
         
+        console.log('[SCHEDULES] Request for date:', date, 'limit:', limit);
+        
         let query, bindings;
         if (date) {
           query = `SELECT id, start, end, date, duration_hours, avg_price, created_at FROM schedules WHERE date = ? ORDER BY start ASC`;
           bindings = [date];
         } else {
-          query = `SELECT id, start, end, date, duration_hours, avg_price, created_at FROM schedules ORDER BY created_at DESC, start ASC LIMIT ?`;
+          query = `SELECT id, start, end, date, duration_hours, avg_price, created_at FROM schedules ORDER BY start DESC LIMIT ?`;
           bindings = [limit];
         }
         
+        console.log('[SCHEDULES] Query:', query, 'Bindings:', bindings);
         const result = await env.DB.prepare(query).bind(...bindings).all();
+        console.log('[SCHEDULES] Result count:', result.results?.length);
 
-        // Ensure timestamps have Z suffix for proper UTC handling
-        const schedules = result.results.map(s => ({
+        // Ensure start/end timestamps have Z suffix for proper UTC handling
+        const schedules = (result.results || []).map(s => ({
           ...s,
-          start: s.start.endsWith('Z') ? s.start : s.start + 'Z',
-          end: s.end.endsWith('Z') ? s.end : s.end + 'Z',
-          created_at: s.created_at && (s.created_at.endsWith('Z') ? s.created_at : s.created_at + 'Z')
+          start: (s.start && !s.start.endsWith('Z')) ? s.start + 'Z' : s.start,
+          end: (s.end && !s.end.endsWith('Z')) ? s.end + 'Z' : s.end
         }));
 
         return new Response(JSON.stringify({
