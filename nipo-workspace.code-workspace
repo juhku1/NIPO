@@ -1,0 +1,21 @@
+{
+    "folders": [
+        {
+            "name": "ESP32 (PlatformIO)",
+            "path": "esp32"
+        },
+        {
+            "name": "Web UI",
+            "path": "web-ui"
+        },
+        {
+            "name": "Cloudflare Worker",
+            "path": "cloudflare-worker"
+        },
+        {
+            "name": "Root",
+            "path": "."
+        }
+    ],
+    "settings": {}
+}
