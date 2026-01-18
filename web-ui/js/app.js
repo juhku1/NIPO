@@ -1489,6 +1489,12 @@ async function loadSettings() {
                 <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
                 <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
             </div>
+            
+            <div style="margin-top: 30px; padding: 20px; background: rgba(255,255,255,0.05); border-radius: 12px;">
+                <h3 style="margin-bottom: 15px; color: #00d9ff;">⏰ Nykyiset ajastimet lämpöpumpussa</h3>
+                <button class="job-btn" onclick="loadDeviceTimer()" style="margin-bottom: 15px; background: linear-gradient(135deg, #667eea, #764ba2);">🔍 Hae laitteen ajastimet</button>
+                <div id="device-timer-display" style="color: #a0aec0; font-size: 0.9em;">Paina nappia hakeaksesi ajastimet...</div>
+            </div>
         `;
         
         // LED brightness slider live update
@@ -1713,6 +1719,75 @@ async function runAllSteps() {
     if (jobStepStatus.optimize !== 'success') return;
     
     await uploadToCloudOnly();
+}
+
+// Load and display current timer settings from device
+async function loadDeviceTimer() {
+    if (!isLocalESP32) {
+        alert('Ajastimien haku voidaan tehdä vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    const displayEl = document.getElementById('device-timer-display');
+    if (!displayEl) return;
+    
+    displayEl.innerHTML = '⏳ Haetaan ajastimia lämpöpumpulta...';
+    
+    try {
+        const response = await fetch(`${API_BASE}/device/timer`);
+        const data = await response.json();
+        
+        if (!response.ok) {
+            throw new Error(data.error || 'Haku epäonnistui');
+        }
+        
+        if (data.total_periods === 0) {
+            displayEl.innerHTML = '<p style="color: #fbbf24;">⚠️ Ei aktiivisia ajastimia lämpöpumpussa</p>';
+            return;
+        }
+        
+        // Group periods by weekday
+        const byWeekday = {};
+        data.periods.forEach(period => {
+            if (!byWeekday[period.weekday]) {
+                byWeekday[period.weekday] = [];
+            }
+            byWeekday[period.weekday].push(period);
+        });
+        
+        // Build display
+        let html = `<p style="color: #10b981; margin-bottom: 15px;">✅ Löydettiin ${data.total_periods} ajastinjaksoa</p>`;
+        html += '<div style="display: grid; gap: 10px;">';
+        
+        const weekdayOrder = ['Ma', 'Ti', 'Ke', 'To', 'Pe', 'La', 'Su'];
+        weekdayOrder.forEach(day => {
+            if (!byWeekday[day]) return;
+            
+            const periods = byWeekday[day];
+            html += `
+                <div style="background: rgba(255,255,255,0.05); padding: 12px; border-radius: 8px; border-left: 3px solid #00d9ff;">
+                    <div style="font-weight: 600; margin-bottom: 8px; color: #00d9ff;">${day}</div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+            `;
+            
+            periods.forEach(period => {
+                html += `
+                    <div style="background: rgba(0,217,255,0.1); padding: 8px; border-radius: 6px; font-size: 0.9em;">
+                        <span style="color: #fff;">${period.start} - ${period.end}</span>
+                    </div>
+                `;
+            });
+            
+            html += '</div></div>';
+        });
+        
+        html += '</div>';
+        displayEl.innerHTML = html;
+        
+    } catch (error) {
+        console.error('[TIMER] Load failed:', error);
+        displayEl.innerHTML = `<p style="color: #ef4444;">❌ Virhe: ${error.message}</p>`;
+    }
 }
 
 // Start when DOM is ready
