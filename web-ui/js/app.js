@@ -728,8 +728,9 @@ function updateScheduleLegend(schedules) {
         return;
     }
     
+    let html = '<div class="price-summary-box" style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 15px;">';
+    
     // Calculate average prices if we have current prices
-    let statsHtml = '';
     if (currentPrices.length > 0) {
         const VAT = 1.255;
         
@@ -755,23 +756,27 @@ function updateScheduleLegend(schedules) {
             ? normalPrices.reduce((sum, p) => sum + p.price, 0) / normalPrices.length * VAT
             : 0;
         
-        statsHtml = `
-            <div class="price-stats" style="margin-bottom: 15px; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.9em;">
-                    <div>
-                        <span style="color: #a0aec0;">📊 Päivän keskihinta:</span>
-                        <span style="color: #00d9ff; font-weight: bold; margin-left: 8px;">${dayAvgPrice.toFixed(2)} snt/kWh</span>
-                    </div>
-                    <div>
-                        <span style="color: #a0aec0;">🔥 Normaali lämmitys:</span>
-                        <span style="color: #10b981; font-weight: bold; margin-left: 8px;">${normalAvgPrice.toFixed(2)} snt/kWh</span>
-                    </div>
-                </div>
+        // Add summary rows
+        html += `
+            <div style="display: flex; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.1);">
+                <span style="color: #a0aec0;">📊 Päivän keskihinta:</span>
+                <span style="color: #00d9ff; font-weight: bold;">${dayAvgPrice.toFixed(2)} snt/kWh</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.1);">
+                <span style="color: #a0aec0;">🔥 Normaali lämmitys:</span>
+                <span style="color: #10b981; font-weight: bold;">${normalAvgPrice.toFixed(2)} snt/kWh</span>
             </div>
         `;
     }
     
-    let html = statsHtml + '<div class="legend-title">🔴 Alennusjaksot (kalliit tunnit):</div><div class="legend-items">';
+    // Add reduction periods header if we have average prices
+    if (currentPrices.length > 0) {
+        html += '<div style="margin-top: 12px; margin-bottom: 8px; font-weight: 600; color: #ef4444;">🔴 Alennusjaksot (kalliit tunnit):</div>';
+    } else {
+        html += '<div class="legend-title">🔴 Alennusjaksot (kalliit tunnit):</div>';
+    }
+    
+    // Add each reduction period
     schedules.forEach((schedule, index) => {
         const startTime = new Date(schedule.start).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
@@ -780,14 +785,20 @@ function updateScheduleLegend(schedules) {
             hour: '2-digit', minute: '2-digit' 
         });
         
+        const VAT = 1.255;
+        const avgPriceWithVAT = (schedule.avg_price / 10) * VAT; // Convert €/MWh to snt/kWh
+        
         html += `
-            <div class="legend-item">
-                <span class="legend-box"></span>
-                <span>${startTime} - ${endTime}</span>
-                <span class="legend-details">(${schedule.duration_hours}h, ka. ${schedule.avg_price.toFixed(2)} €/MWh)</span>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span class="legend-box" style="display: inline-block; width: 16px; height: 16px; background: rgba(248, 113, 113, 0.4); border: 2px solid #f87171; border-radius: 3px; flex-shrink: 0;"></span>
+                    <span style="color: #fff;">${startTime} - ${endTime}</span>
+                </div>
+                <span style="color: #ef4444; font-weight: bold;">${avgPriceWithVAT.toFixed(2)} snt/kWh</span>
             </div>
         `;
     });
+    
     html += '</div>';
     legendContainer.innerHTML = html;
 }
