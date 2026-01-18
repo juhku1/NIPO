@@ -776,6 +776,9 @@ function updateScheduleLegend(schedules) {
         html += '<div class="legend-title">🔴 Alennusjaksot (kalliit tunnit):</div>';
     }
     
+    // Add reduction periods grid (2 columns on desktop, 1 on mobile)
+    html += '<div class="reduction-periods-grid" style="display: grid; grid-template-columns: 1fr; gap: 0;">';
+    
     // Add each reduction period
     schedules.forEach((schedule, index) => {
         const startTime = new Date(schedule.start).toLocaleTimeString('fi-FI', { 
@@ -799,8 +802,23 @@ function updateScheduleLegend(schedules) {
         `;
     });
     
-    html += '</div>';
+    html += '</div>'; // Close grid
+    html += '</div>'; // Close summary box
     legendContainer.innerHTML = html;
+    
+    // Apply desktop grid layout via media query
+    const style = document.createElement('style');
+    style.textContent = `
+        @media (min-width: 768px) {
+            .reduction-periods-grid {
+                grid-template-columns: 1fr 1fr !important;
+            }
+        }
+    `;
+    if (!document.querySelector('style[data-reduction-grid]')) {
+        style.setAttribute('data-reduction-grid', 'true');
+        document.head.appendChild(style);
+    }
 }
 
 // Fetch telemetry history and render chart
