@@ -7,6 +7,14 @@ let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
 let priceDate = new Date(); // Current date for price chart
 
+// Job step status tracking
+let jobStepStatus = {
+    settings: 'pending',    // pending, success, error
+    prices: 'pending',
+    optimize: 'pending',
+    upload: 'pending'
+};
+
 // Date navigation state
 let selectedDate = new Date(); // Current selected date for optimization view
 
@@ -37,12 +45,34 @@ function savePreferences() {
 function initTabs() {
     const wrapper = document.querySelector('.tabs-wrapper');
     const dots = document.querySelectorAll('.tab-dot');
+    const leftArrow = document.querySelector('.tab-arrow-left');
+    const rightArrow = document.querySelector('.tab-arrow-right');
+    const totalTabs = dots.length;
     
     // Restore saved tab
     if (savedPrefs.currentTab !== undefined) {
         currentTab = savedPrefs.currentTab;
         wrapper.scrollLeft = currentTab * wrapper.offsetWidth;
         updateTabIndicators();
+    }
+    
+    // Update arrow states
+    function updateArrowStates() {
+        if (leftArrow && rightArrow) {
+            leftArrow.disabled = currentTab === 0;
+            rightArrow.disabled = currentTab === totalTabs - 1;
+        }
+    }
+    
+    // Navigate to specific tab
+    function navigateToTab(index) {
+        if (index >= 0 && index < totalTabs) {
+            currentTab = index;
+            wrapper.scrollLeft = index * wrapper.offsetWidth;
+            updateTabIndicators();
+            updateArrowStates();
+            savePreferences();
+        }
     }
     
     // Handle scroll events
@@ -54,6 +84,7 @@ function initTabs() {
         if (newTab !== currentTab) {
             currentTab = newTab;
             updateTabIndicators();
+            updateArrowStates();
             savePreferences();
         }
     });
@@ -61,12 +92,41 @@ function initTabs() {
     // Click dots to switch tabs
     dots.forEach((dot, index) => {
         dot.addEventListener('click', () => {
-            currentTab = index;
-            wrapper.scrollLeft = index * wrapper.offsetWidth;
-            updateTabIndicators();
-            savePreferences();
+            navigateToTab(index);
         });
     });
+    
+    // Arrow button handlers
+    if (leftArrow) {
+        leftArrow.addEventListener('click', () => {
+            navigateToTab(currentTab - 1);
+        });
+    }
+    
+    if (rightArrow) {
+        rightArrow.addEventListener('click', () => {
+            navigateToTab(currentTab + 1);
+        });
+    }
+    
+    // Keyboard navigation (arrow keys)
+    document.addEventListener('keydown', (e) => {
+        // Only handle arrow keys if not typing in an input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+            return;
+        }
+        
+        if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            navigateToTab(currentTab - 1);
+        } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            navigateToTab(currentTab + 1);
+        }
+    });
+    
+    // Initialize arrow states
+    updateArrowStates();
 }
 
 function updateTabIndicators() {
@@ -1315,9 +1375,46 @@ async function loadSettings() {
                 </div>
             </div>
             
+            <div class="job-steps-container">
+                <h3>🔄 Työnkulku</h3>
+                <div class="job-steps">
+                    <div class="job-step" id="step-settings">
+                        <div class="step-indicator" data-status="pending">1</div>
+                        <div class="step-info">
+                            <div class="step-title">Tallenna asetukset</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                    <div class="job-step" id="step-prices">
+                        <div class="step-indicator" data-status="pending">2</div>
+                        <div class="step-info">
+                            <div class="step-title">Lataa hinnat</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                    <div class="job-step" id="step-optimize">
+                        <div class="step-indicator" data-status="pending">3</div>
+                        <div class="step-info">
+                            <div class="step-title">Optimoi lämmitys</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                    <div class="job-step" id="step-upload">
+                        <div class="step-indicator" data-status="pending">4</div>
+                        <div class="step-info">
+                            <div class="step-title">Tallenna pilveen</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
             <div class="settings-actions">
-                <button class="save-settings-btn" onclick="saveSettings()">💾 Tallenna asetukset</button>
-                <button class="run-now-btn" onclick="runOptimizationNow()">▶️ Aja optimointi nyt</button>
+                <button class="job-btn save-settings-btn" onclick="saveSettingsOnly()">💾 Tallenna asetukset</button>
+                <button class="job-btn fetch-prices-btn" onclick="fetchPricesOnly()">📊 Lataa uudet hinnat</button>
+                <button class="job-btn optimize-btn" onclick="optimizeOnly()">🔧 Optimoi lämmitys</button>
+                <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
+                <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
             </div>
         `;
         
@@ -1339,11 +1436,39 @@ async function loadSettings() {
     }
 }
 
-async function saveSettings() {
+// Update step indicator UI
+function updateStepStatus(step, status, message) {
+    jobStepStatus[step] = status;
+    const stepEl = document.getElementById(`step-${step}`);
+    if (!stepEl) return;
+    
+    const indicator = stepEl.querySelector('.step-indicator');
+    const statusEl = stepEl.querySelector('.step-status');
+    
+    indicator.setAttribute('data-status', status);
+    
+    if (status === 'loading') {
+        indicator.textContent = '⏳';
+        statusEl.textContent = 'Suoritetaan...';
+    } else if (status === 'success') {
+        indicator.textContent = '✓';
+        statusEl.textContent = message || 'Valmis';
+    } else if (status === 'error') {
+        indicator.textContent = '✗';
+        statusEl.textContent = message || 'Virhe';
+    } else {
+        statusEl.textContent = 'Odottaa';
+    }
+}
+
+// Step 1: Save settings only
+async function saveSettingsOnly() {
     if (!isLocalESP32) {
         alert('Asetukset voi tallentaa vain ESP32:n paikallisessa käyttöliittymässä');
         return;
     }
+    
+    updateStepStatus('settings', 'loading');
     
     try {
         // Network settings
@@ -1381,64 +1506,140 @@ async function saveSettings() {
             url: document.getElementById('cloudflare_url').value
         };
         
-        // Save all settings (parallel requests)
-        await Promise.all([
-            fetch(`${API_BASE}/network`, {
+        // Save settings without triggering job
+        const responses = await Promise.all([
+            fetch(`${API_BASE}/settings/network`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(networkData)
             }),
-            fetch(`${API_BASE}/optimization`, {
+            fetch(`${API_BASE}/settings/optimization`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(optimizationData)
             }),
-            fetch(`${API_BASE}/led`, {
+            fetch(`${API_BASE}/settings/led`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(ledData)
             }),
-            fetch(`${API_BASE}/cloudflare`, {
+            fetch(`${API_BASE}/settings/cloudflare`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(cloudflareData)
             })
         ]);
         
-        alert('✅ Asetukset tallennettu!');
-        
-        // Reload settings to show updated values
-        setTimeout(() => loadSettings(), 500);
+        // Check all responses
+        const allOk = responses.every(r => r.ok);
+        if (allOk) {
+            updateStepStatus('settings', 'success', 'Tallennettu');
+        } else {
+            throw new Error('Jokin tallennus epäonnistui');
+        }
         
     } catch (error) {
         console.error('[SETTINGS] Save failed:', error);
-        alert('❌ Asetusten tallennus epäonnistui: ' + error.message);
+        updateStepStatus('settings', 'error', error.message);
     }
 }
 
-async function runOptimizationNow() {
+// Step 2: Fetch prices only
+async function fetchPricesOnly() {
     if (!isLocalESP32) {
-        alert('Optimointi voidaan ajaa vain ESP32:n paikallisessa käyttöliittymässä');
+        alert('Hintojen haku voidaan tehdä vain ESP32:n paikallisessa käyttöliittymässä');
         return;
     }
     
-    if (!confirm('Aja optimointi nyt? Tämä hakee hinnat ja päivittää lämpöpumpun ajastimet.')) {
-        return;
-    }
+    updateStepStatus('prices', 'loading');
     
     try {
-        const response = await fetch(`${API_BASE}/run`, { method: 'POST' });
+        const response = await fetch(`${API_BASE}/job/fetch-prices`, { method: 'POST' });
         const data = await response.json();
         
         if (data.success) {
-            alert('✅ Optimointi käynnistetty! Tarkista sarja-portin logi.');
+            updateStepStatus('prices', 'success', `${data.days || 0} päivää ladattu`);
         } else {
-            alert('⚠️ ' + (data.message || 'Optimointi käynnistetty taustalla'));
+            throw new Error(data.message || 'Haku epäonnistui');
         }
     } catch (error) {
-        console.error('[SETTINGS] Run optimization failed:', error);
-        alert('❌ Optimoinnin käynnistys epäonnistui: ' + error.message);
+        console.error('[JOB] Fetch prices failed:', error);
+        updateStepStatus('prices', 'error', error.message);
     }
+}
+
+// Step 3: Optimize and update device only
+async function optimizeOnly() {
+    if (!isLocalESP32) {
+        alert('Optimointi voidaan tehdä vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    updateStepStatus('optimize', 'loading');
+    
+    try {
+        const response = await fetch(`${API_BASE}/job/optimize`, { method: 'POST' });
+        const data = await response.json();
+        
+        if (data.success) {
+            updateStepStatus('optimize', 'success', `${data.periods || 0} jaksoa`);
+        } else {
+            throw new Error(data.message || 'Optimointi epäonnistui');
+        }
+    } catch (error) {
+        console.error('[JOB] Optimize failed:', error);
+        updateStepStatus('optimize', 'error', error.message);
+    }
+}
+
+// Step 4: Upload to cloud only
+async function uploadToCloudOnly() {
+    if (!isLocalESP32) {
+        alert('Pilveen tallennus voidaan tehdä vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    updateStepStatus('upload', 'loading');
+    
+    try {
+        const response = await fetch(`${API_BASE}/job/upload`, { method: 'POST' });
+        const data = await response.json();
+        
+        if (data.success) {
+            updateStepStatus('upload', 'success', 'Tallennettu');
+        } else {
+            throw new Error(data.message || 'Tallennus epäonnistui');
+        }
+    } catch (error) {
+        console.error('[JOB] Upload failed:', error);
+        updateStepStatus('upload', 'error', error.message);
+    }
+}
+
+// Run all steps sequentially
+async function runAllSteps() {
+    if (!isLocalESP32) {
+        alert('Koko prosessi voidaan ajaa vain ESP32:n paikallisessa käyttöliittymässä');
+        return;
+    }
+    
+    if (!confirm('Aja kaikki vaiheet (Lataa hinnat → Optimoi → Tallenna pilveen)?')) {
+        return;
+    }
+    
+    // Reset all statuses
+    updateStepStatus('prices', 'pending');
+    updateStepStatus('optimize', 'pending');
+    updateStepStatus('upload', 'pending');
+    
+    // Run steps sequentially
+    await fetchPricesOnly();
+    if (jobStepStatus.prices !== 'success') return;
+    
+    await optimizeOnly();
+    if (jobStepStatus.optimize !== 'success') return;
+    
+    await uploadToCloudOnly();
 }
 
 // Start when DOM is ready

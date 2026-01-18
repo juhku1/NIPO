@@ -380,8 +380,8 @@ void setup() {
                     Serial.println("✗ Time synchronization from heat pump failed");
                     Serial.println("  Falling back to NTP time sync...");
                     
-                    // Configure NTP
-                    configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                    // Configure NTP with EET timezone (UTC+2, UTC+3 during DST)
+                    configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
                     Serial.print("  Waiting for NTP sync");
                     
                     int retries = 0;
@@ -405,8 +405,8 @@ void setup() {
             } else {
                 Serial.println("\nNo heat pump configured, using NTP for time sync...");
                 
-                // Configure NTP
-                configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                // Configure NTP with EET timezone (UTC+2, UTC+3 during DST)
+                configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
                 Serial.print("  Waiting for NTP sync");
                 
                 int retries = 0;
@@ -1199,8 +1199,8 @@ void setupWebServer() {
         request->send(200, "application/json", response);
     });
     
-    // API: Save network configuration
-    server.on("/api/network", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    // API: Save network configuration (settings only - no job trigger)
+    server.on("/api/settings/network", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
             
         JsonDocument doc;
@@ -1230,14 +1230,13 @@ void setupWebServer() {
         
         saveConfig();
 
-        // Reinitialize device connection with new credentials (non-blocking)
-        requestDeviceReinit = true;
-        requestJobRun = true;
+        // Only save - do NOT trigger job or reinit
         request->send(200, "application/json", "{\"success\":true}");
     });
     
     // API: Save optimization configuration
-    server.on("/api/optimization", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    // API: Save optimization configuration (settings only)
+    server.on("/api/settings/optimization", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
             
         JsonDocument doc;
@@ -1264,15 +1263,14 @@ void setupWebServer() {
         
         saveConfig();
         
-        // Note: Settings will be applied on next scheduled run or manual "Run Now"
-        Serial.println("\n⚙️ Optimization settings updated");
-        Serial.println("   Settings will be applied on next job run");
+        // Just save - do NOT trigger job
+        Serial.println("✓ Optimization settings saved");
         
         request->send(200, "application/json", "{\"success\":true}");
     });
 
     // API: Save LED settings (brightness 0-100)
-    server.on("/api/led", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    server.on("/api/settings/led", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
         JsonDocument doc;
         DeserializationError error = deserializeJson(doc, data);
@@ -1291,7 +1289,7 @@ void setupWebServer() {
     });
 
     // API: Cloudflare settings
-    server.on("/api/cloudflare", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    server.on("/api/settings/cloudflare", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
         JsonDocument doc;
         DeserializationError error = deserializeJson(doc, data);
@@ -1315,7 +1313,114 @@ void setupWebServer() {
         request->send(200, "application/json", "{\"success\":true}");
     });
     
-    // API: Run job now
+    // JOB STEP APIs - for granular control
+    
+    // Step 2: Fetch prices only (no optimization, no device update)
+    server.on("/api/job/fetch-prices", HTTP_POST, [](AsyncWebServerRequest *request) {
+        Serial.println("\n📊 [JOB-STEP] Fetch prices requested via API");
+        
+        // Build date strings - use hardcoded EET timezone like main fetchPrices() does
+        time_t now;
+        time(&now);
+        
+        struct tm timeinfo;
+        localtime_r(&now, &timeinfo);
+        
+        // Hardcode EET timezone (+02:00) - ESP32 timezone handling is unreliable
+        // URL-encode the + sign as %2B for Elering API
+        const char* tzFormatted = "%2B02:00";
+        
+        // TODAY
+        char todayStart[35], todayEnd[35];
+        strftime(todayStart, sizeof(todayStart), "%Y-%m-%dT00:00:00", &timeinfo);
+        strftime(todayEnd, sizeof(todayEnd), "%Y-%m-%dT23:59:59", &timeinfo);
+        strcat(todayStart, tzFormatted);
+        strcat(todayEnd, tzFormatted);
+        
+        // TOMORROW
+        time_t tomorrow = now + 86400;
+        struct tm tomorrowInfo;
+        localtime_r(&tomorrow, &tomorrowInfo);
+        char tomorrowStart[35], tomorrowEnd[35];
+        strftime(tomorrowStart, sizeof(tomorrowStart), "%Y-%m-%dT00:00:00", &tomorrowInfo);
+        strftime(tomorrowEnd, sizeof(tomorrowEnd), "%Y-%m-%dT23:59:59", &tomorrowInfo);
+        strcat(tomorrowStart, tzFormatted);
+        strcat(tomorrowEnd, tzFormatted);
+        
+        // DAY AFTER
+        time_t dayAfter = now + (2 * 86400);
+        struct tm dayAfterInfo;
+        localtime_r(&dayAfter, &dayAfterInfo);
+        char dayAfterStart[35], dayAfterEnd[35];
+        strftime(dayAfterStart, sizeof(dayAfterStart), "%Y-%m-%dT00:00:00", &dayAfterInfo);
+        strftime(dayAfterEnd, sizeof(dayAfterEnd), "%Y-%m-%dT23:59:59", &dayAfterInfo);
+        strcat(dayAfterStart, tzFormatted);
+        strcat(dayAfterEnd, tzFormatted);
+        
+        // Fetch prices
+        bool success = priceAPI.fetchPrices(todayStart, todayEnd);
+        success = priceAPI.fetchPrices(tomorrowStart, tomorrowEnd) && success;
+        success = priceAPI.fetchPrices(dayAfterStart, dayAfterEnd) && success;
+        
+        if (success) {
+            auto prices = priceAPI.getAllPrices();
+            int dayCount = prices.size();
+            int totalPrices = 0;
+            for (const auto& d : prices) {
+                totalPrices += d.second.size();
+            }
+            
+            Serial.printf("✅ Fetched %d days, %d total prices\n", dayCount, totalPrices);
+            
+            char msg[128];
+            snprintf(msg, sizeof(msg), "{\"success\":true,\"days\":%d,\"total_prices\":%d}", dayCount, totalPrices);
+            request->send(200, "application/json", msg);
+        } else {
+            Serial.println("❌ Price fetch failed");
+            request->send(500, "application/json", "{\"success\":false,\"message\":\"Price fetch failed\"}");
+        }
+    });
+    
+    // Step 3: Optimize and update device timer only (no cloud upload)
+    server.on("/api/job/optimize", HTTP_POST, [](AsyncWebServerRequest *request) {
+        Serial.println("\n🔧 [JOB-STEP] Optimize requested via API");
+        
+        // Run optimization function
+        optimizePeriods();
+        
+        // Update device timer
+        updateDeviceTimer();
+        
+        // Return result
+        if (!optimizedPeriods.empty()) {
+            Serial.printf("✅ Optimized %d periods and updated device\n", static_cast<int>(optimizedPeriods.size()));
+            
+            char msg[128];
+            snprintf(msg, sizeof(msg), "{\"success\":true,\"periods\":%d}", static_cast<int>(optimizedPeriods.size()));
+            request->send(200, "application/json", msg);
+        } else {
+            Serial.println("❌ Optimization failed");
+            request->send(500, "application/json", "{\"success\":false,\"message\":\"Optimization failed\"}");
+        }
+    });
+    
+    // Step 4: Upload to cloud only (prices + schedules)
+    server.on("/api/job/upload", HTTP_POST, [](AsyncWebServerRequest *request) {
+        Serial.println("\n☁️ [JOB-STEP] Cloud upload requested via API");
+        
+        // Get raw prices and push to Cloudflare
+        auto rawPrices = priceAPI.getAllRawPrices();
+        pushPricesToCloudflare(rawPrices);
+        
+        // Push schedules to Cloudflare
+        pushSchedulesToCloudflare(optimizedPeriods);
+        
+        Serial.println("✅ Data pushed to cloud");
+        
+        request->send(200, "application/json", "{\"success\":true,\"message\":\"Data pushed to cloud\"}");
+    });
+    
+    // API: Run job now (backward compatibility - full job)
     server.on("/api/run", HTTP_POST, [](AsyncWebServerRequest *request) {
         requestJobRun = true;
         request->send(200, "application/json", "{\"success\":true,\"message\":\"Job will start shortly\"}");
