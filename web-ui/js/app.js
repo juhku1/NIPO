@@ -789,7 +789,8 @@ function updateScheduleLegend(schedules) {
         });
         
         const VAT = 1.255;
-        const avgPriceWithVAT = (schedule.avg_price / 10) * VAT; // Convert €/MWh to snt/kWh
+        // avg_price is already in snt/kWh (without VAT), just add VAT
+        const avgPriceWithVAT = schedule.avg_price * VAT;
         
         html += `
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.05);">
