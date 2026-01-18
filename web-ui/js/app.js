@@ -728,7 +728,50 @@ function updateScheduleLegend(schedules) {
         return;
     }
     
-    let html = '<div class="legend-title">📅 Säästöjaksot (halvat tunnit):</div><div class="legend-items">';
+    // Calculate average prices if we have current prices
+    let statsHtml = '';
+    if (currentPrices.length > 0) {
+        const VAT = 1.255;
+        
+        // Day average price
+        const dayAvgPrice = currentPrices.reduce((sum, p) => sum + p.price, 0) / currentPrices.length * VAT;
+        
+        // Create set of timestamps in reduction periods
+        const reductionTimestamps = new Set();
+        schedules.forEach(schedule => {
+            const start = new Date(schedule.start).getTime();
+            const end = new Date(schedule.end).getTime();
+            currentPrices.forEach(p => {
+                const pTime = new Date(p.timestamp).getTime();
+                if (pTime >= start && pTime < end) {
+                    reductionTimestamps.add(p.timestamp);
+                }
+            });
+        });
+        
+        // Normal heating period prices (outside reductions)
+        const normalPrices = currentPrices.filter(p => !reductionTimestamps.has(p.timestamp));
+        const normalAvgPrice = normalPrices.length > 0 
+            ? normalPrices.reduce((sum, p) => sum + p.price, 0) / normalPrices.length * VAT
+            : 0;
+        
+        statsHtml = `
+            <div class="price-stats" style="margin-bottom: 15px; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.9em;">
+                    <div>
+                        <span style="color: #a0aec0;">📊 Päivän keskihinta:</span>
+                        <span style="color: #00d9ff; font-weight: bold; margin-left: 8px;">${dayAvgPrice.toFixed(2)} snt/kWh</span>
+                    </div>
+                    <div>
+                        <span style="color: #a0aec0;">🔥 Normaali lämmitys:</span>
+                        <span style="color: #10b981; font-weight: bold; margin-left: 8px;">${normalAvgPrice.toFixed(2)} snt/kWh</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    let html = statsHtml + '<div class="legend-title">🔴 Alennusjaksot (kalliit tunnit):</div><div class="legend-items">';
     schedules.forEach((schedule, index) => {
         const startTime = new Date(schedule.start).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
