@@ -1071,12 +1071,7 @@ h1 {
     }
     
     .landscape-controls-wrapper #schedule-legend {
-        position: static;
-        background: transparent;
-        padding: 0;
-        margin: 10px 0;
-        transform: none;
-        max-height: none;
+        display: none;
     }
     
     .landscape-toggle {
