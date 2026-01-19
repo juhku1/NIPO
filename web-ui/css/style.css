@@ -14,10 +14,10 @@ body {
 
 .container {
     width: 100%;
-    max-width: none;
+    max-width: 100%;
     margin: 0 auto;
-    padding-left: 0;
-    padding-right: 0;
+    padding-left: 10px;
+    padding-right: 10px;
 }
 
 /* Header Grid */
@@ -776,8 +776,9 @@ h1 {
 /* Telemetry Grid */
 .telemetry-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 15px;
+    width: 100%;
 }
 
 .telemetry-card {
