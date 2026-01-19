@@ -1,10 +1,6 @@
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
 
-// API base URLs - auto-detect environment
-const isCloudflare = window.location.hostname.includes('pages.dev');
-const API_BASE = isCloudflare ? 'https://telemetri-api.juhku1.workers.dev/api' : '/api';
-const SCHEDULES_API_BASE = API_BASE;
-const HISTORY_API_BASE = API_BASE;
+
 
 let priceChart = null;
 let historyChart = null;

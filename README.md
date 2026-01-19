@@ -1,25 +1,36 @@
+## WiFi Access Point (AP)
+
+ESP32 käynnistää aina oman WiFi Access Pointin (AP), jonka avulla laitteeseen voi yhdistää suoraan esimerkiksi ensiasetuksia tai vianmääritystä varten. AP on päällä riippumatta siitä, onko laite yhdistetty kotiverkkoon.
+
+- **SSID:** ESP32-Vilp
+- **Salasana:** configure123
+- **AP-tila:** Käytössä aina (myös kun laite on yhdistetty WiFi-verkkoon)
+
+Tämän lisäksi laite yrittää yhdistää konfiguroituun WiFi-verkkoon (STA-tila), jos SSID on asetettu asetuksissa. Molemmat tilat ovat käytössä samanaikaisesti (WIFI_AP_STA).
 # NIPO - Nordpool Intelligent Price Optimizer
 
-ESP32-based heat pump controller that optimizes energy usage based on Nordpool electricity prices.
+
+NIPO on ESP32-pohjainen lämpöpumppuohjain, joka optimoi energiankulutusta Nordpoolin sähköhintojen perusteella. Käyttöliittymä (Web UI) toimii sekä paikallisesti ESP32-laitteessa että pilvessä Cloudflare Pagesin kautta.
 
 ## Quick Deployment
 
+
 **ESP32 firmware update:**
 ```bash
-./deploy.sh esp32        # Upload firmware (Web UI embedded in code)
+cd scripts
+./deploy.sh             # Lataa firmware ja Web UI ESP32:lle
 ```
 
 **Cloudflare Worker update:**
 ```bash
-./deploy.sh worker       # Deploy telemetry API
+cd scripts
+./deploy.sh worker      # Päivitä Cloudflare Worker
 ```
 
-**Deploy everything:**
-```bash
-./deploy.sh all          # ESP32 + Cloudflare Worker
-```
+**Web UI päivitys:**
+Web UI:n lähdekoodi löytyy kansiosta `web-ui/`. Kaikki muutokset (HTML, CSS, JS) päivittyvät sekä ESP32:lle että Cloudflare Pagesiin.
 
-> **Note:** Web UI is currently embedded in [esp32/src/main.cpp](esp32/src/main.cpp) as C++ string literals, not separate files.
+> **Huom:** Web UI ei ole enää upotettuna C++-koodiin, vaan erillisinä tiedostoina.
 
 ## Features
 
@@ -30,7 +41,8 @@ ESP32-based heat pump controller that optimizes energy usage based on Nordpool e
 - 📱 **Web UI** - Mobile-friendly control panel and history visualization
 - 🔒 **Dual Storage** - Local backup + cloud synchronization
 
-## Architecture
+
+## Arkkitehtuuri
 
 ```
 ┌─────────────┐
@@ -38,21 +50,27 @@ ESP32-based heat pump controller that optimizes energy usage based on Nordpool e
 │  Controller │
 └──────┬──────┘
        │
-       ├──→ Local LittleFS (JSONL backup)
+       ├──→ Paikallinen LittleFS (Web UI + data)
        │
        ├──→ Cloudflare Worker ──→ D1 Database
        │                              │
        └──────────────────────────────┘
-                    ↑
-            Web UI (Cloudflare Pages)
+          ↑
+       Web UI (Cloudflare Pages)
 ```
+
+### Web UI:n elinkaari
+- Web UI:n lähdekoodi (HTML, CSS, JS) sijaitsee `web-ui/`-kansiossa.
+- Skripti `scripts/deploy.sh` kopioi Web UI -tiedostot ESP32:n tiedostojärjestelmään (LittleFS), jolloin laitteeseen yhdistävä käyttäjä saa käyttöliittymän suoraan laitteelta.
+- Sama `web-ui/`-kansio toimii Cloudflare Pagesin lähteenä, jolloin käyttöliittymä on saatavilla myös pilvestä.
+- Käyttäjä voi käyttää järjestelmää paikallisesti (ESP32) tai etänä (Cloudflare Pages).
 
 ## Repository Structure
 
 ```
 ├── esp32/                  # ESP32 firmware (PlatformIO)
 │   ├── src/
-│   │   ├── main.cpp       # Main controller + embedded Web UI
+│   │   ├── main.cpp       # Main controller
 │   │   ├── PriceAPI.cpp   # Nordpool API client
 │   │   ├── Optimizer.cpp  # Price-based scheduling algorithm
 │   │   └── DeviceAPI.cpp  # Heat pump communication
@@ -64,11 +82,11 @@ ESP32-based heat pump controller that optimizes energy usage based on Nordpool e
 │   ├── schema.sql         # D1 database schema
 │   └── wrangler.toml      # Cloudflare configuration
 │
-├── deploy.sh              # Automated deployment script
+├── scripts/               # Skriptit (mm. deploy.sh, extract-webui.sh)
 └── README.md
 ```
 
-**Note:** Web UI (HTML/CSS/JS) is embedded in [esp32/src/main.cpp](esp32/src/main.cpp) as string literals for simplicity and single-upload deployment.
+
 
 ## Quick Start
 
@@ -89,20 +107,22 @@ ESP32-based heat pump controller that optimizes energy usage based on Nordpool e
    cd NIPO
    ```
 
+
 ### ESP32 Setup
 
-1. **Upload firmware:**
+1. **Upload firmware ja Web UI:**
    ```bash
-   ./deploy.sh esp32
-   # or manually:
-   # cd esp32 && pio run --target upload
+   cd scripts
+   ./deploy.sh
+   # tai manuaalisesti:
+   # cd ../esp32 && pio run --target upload
    ```
 
-2. **Configure device:**
-   - Connect to WiFi AP: `NIPO-XXXXXX`
-   - Open browser: `http://192.168.4.1`
-   - Enter WiFi credentials and heat pump IP
-   - Device will reboot and connect to your network
+2. **Laitteen konfigurointi:**
+   - Yhdistä WiFi-verkkoon: `NIPO-XXXXXX`
+   - Avaa selain: `http://192.168.4.1`
+   - Syötä WiFi-tiedot ja lämpöpumpun IP
+   - Laite käynnistyy uudelleen ja liittyy verkkoon
 
 ### Cloudflare Worker Setup (Optional)
 
@@ -169,21 +189,25 @@ Access ESP32 web UI:
 4. Optionally pushes raw 15-minute data to Cloudflare Worker
 5. Web UI fetches from both local and cloud sources
 
-## Development
 
-**Web UI changes:**
-1. Edit HTML/CSS/JS in [esp32/src/main.cpp](esp32/src/main.cpp) (embedded in C++ strings)
-2. Build and upload: `./deploy.sh esp32`
+## Kehitys
 
-> **Future improvement:** Extract Web UI to separate files for easier editing
+**Web UI muutokset:**
+1. Muokkaa HTML/CSS/JS-tiedostoja kansiossa `web-ui/`
+2. Päivitä ESP32 ja/tai Cloudflare Pages käyttämään uusia tiedostoja:
+   - ESP32: `cd scripts && ./deploy.sh`
+   - Cloudflare Pages: julkaise `web-ui/`-kansio
+
+**ESP32 firmware muutokset:**
 
 **ESP32 firmware changes:**
 1. Edit files in `esp32/src/`
 2. Build and upload: `./deploy.sh esp32`
 
-**Cloudflare Worker changes:**
-1. Edit `cloudflare-worker/worker.js`
-2. Deploy: `./deploy.sh worker`
+
+**Cloudflare Worker muutokset:**
+1. Muokkaa `cloudflare-worker/worker.js`
+2. Julkaise: `cd scripts && ./deploy.sh worker`
 
 **Monitoring:**
 ```bash

@@ -4,8 +4,9 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MAIN_CPP="$SCRIPT_DIR/esp32/src/main.cpp"
-WEB_UI_DIR="$SCRIPT_DIR/web-ui"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+MAIN_CPP="$ROOT_DIR/esp32/src/main.cpp"
+WEB_UI_DIR="$ROOT_DIR/web-ui"
 
 echo "Extracting Web UI from main.cpp..."
 

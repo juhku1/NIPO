@@ -5,9 +5,10 @@
 set -e  # Exit on error
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ESP32_DIR="$SCRIPT_DIR/esp32"
-WEBUI_DIR="$SCRIPT_DIR/web-ui"
-WORKER_DIR="$SCRIPT_DIR/cloudflare-worker"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ESP32_DIR="$ROOT_DIR/esp32"
+WEBUI_DIR="$ROOT_DIR/web-ui"
+WORKER_DIR="$ROOT_DIR/cloudflare-worker"
 
 # Colors for output
 GREEN='\033[0;32m'
