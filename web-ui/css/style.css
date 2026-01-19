@@ -319,19 +319,6 @@ h1 {
     margin-bottom: 20px;
 }
 
-/* Landscape mode: multiple columns for better space usage */
-@media (min-width: 768px) and (orientation: landscape) {
-    .settings-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-}
-
-@media (min-width: 1024px) {
-    .settings-grid {
-        grid-template-columns: repeat(3, 1fr);
-    }
-}
-
 .settings-grid label {
     display: flex;
     align-items: center;

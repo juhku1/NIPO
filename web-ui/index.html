@@ -3,215 +3,273 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Impromat Nordpool Price Optimizer</title>
-    <link rel="stylesheet" href="/css/style.css">
+    <title>NIPO Dashboard - Lämpöpumppuohjain</title>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
     <div class="container">
-        <div class="header-box">
-            <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" fill="url(#grad)" stroke="#00d9ff" stroke-width="1.5" stroke-linejoin="round"/>
-                <defs>
-                    <linearGradient id="grad" x1="3" y1="2" x2="13" y2="22" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:1" />
-                        <stop offset="100%" style="stop-color:#667eea;stop-opacity:1" />
-                    </linearGradient>
-                </defs>
-            </svg>
-            <h1>NIPO</h1>
-            <a class="settings-icon" href="/optimization">⚙️</a>
-        </div>
-        <div class="subtitle">Nordpool Impromat<br>Price Optimizer</div>
-        <div class="status-line">
-            <span id="time-display">--:--</span>
-            <div style="display:flex;gap:12px;">
-                <a id="cloudflare-link" href="#" style="color:#00d9ff;text-decoration:none;font-size:13px;display:none;">☁️ Full GUI</a>
-                <a id="device-link" href="#" target="_blank" style="color:#00d9ff;text-decoration:none;font-size:13px;display:none;">🌡️ Impromat</a>
+        <div class="header-grid">
+            <div class="header-left">
+                <div class="header-box">
+                    <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z" fill="url(#grad)" stroke="#00d9ff" stroke-width="1.5" stroke-linejoin="round"/>
+                        <defs>
+                            <linearGradient id="grad" x1="3" y1="2" x2="13" y2="22" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:1" />
+                                <stop offset="100%" style="stop-color:#667eea;stop-opacity:1" />
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <h1>NIPO Dashboard</h1>
+                </div>
+                <div class="subtitle">Nordpool Impromat Price Optimizer</div>
+            </div>
+            
+            <div class="header-right">
+                <div class="status-line">
+                    <span id="current-time">--:--</span>
+                    <span id="connection-status" class="status-badge">⚪ Yhdistetään...</span>
+                </div>
             </div>
         </div>
-        
-        <!-- Price Chart Container -->
-        <div id="price-chart" class="price-chart">
-            <div class="loading">Ladataan hintatietoja...</div>
+
+        <!-- Tab Indicators -->
+        <div class="tab-indicators">
+            <div class="tab-dot active" data-tab="0"></div>
+            <div class="tab-dot" data-tab="1"></div>
+            <div class="tab-dot" data-tab="2"></div>
+            <div class="tab-dot" data-tab="3"></div>
+        </div>
+
+        <!-- Navigation Arrows (PC only) -->
+        <button class="tab-arrow tab-arrow-left" aria-label="Edellinen välilehti">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </button>
+        <button class="tab-arrow tab-arrow-right" aria-label="Seuraava välilehti">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </button>
+
+        <!-- Swipeable Tabs Container -->
+        <div class="tabs-wrapper">
+            <!-- Tab 1: Telemetry -->
+            <div class="tab-page">
+                <div class="section">
+            
+            <!-- Telemetry Settings Modal -->
+            <div id="telemetry-settings" class="settings-modal" style="display: none;">
+                <div class="settings-content">
+                    <h3>Näytettävät arvot</h3>
+                    <div class="settings-grid">
+                        <label><input type="checkbox" data-field="tep1" checked> TEP1 - Lämmönvaihdin</label>
+                        <label><input type="checkbox" data-field="tep2" checked> TEP2 - Lähtevä vesi</label>
+                        <label><input type="checkbox" data-field="tep3"> TEP3 - Varalla</label>
+                        <label><input type="checkbox" data-field="tep4" checked> TEP4 - Tuleva vesi</label>
+                        <label><input type="checkbox" data-field="tep5"> TEP5 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep6"> TEP6 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep7"> TEP7 - Lisäanturi</label>
+                        <label><input type="checkbox" data-field="tep8" checked> TEP8 - Ulkolämpö</label>
+                        <label><input type="checkbox" data-field="tep9" checked> TEP9 - Pyyntikäyrä</label>
+                        <label><input type="checkbox" data-field="pwr" checked> PWR - Tehokuorma</label>
+                        <label><input type="checkbox" data-field="st1" checked> ST1 - Käyntitila</label>
+                        <label><input type="checkbox" data-field="st2"> ST2 - Tehotaso</label>
+                        <label><input type="checkbox" data-field="st3"> ST3 - Käyttövesi</label>
+                        <label><input type="checkbox" data-field="st4"> ST4 - Yötila</label>
+                        <label><input type="checkbox" data-field="st5"> ST5 - Säästötila</label>
+                    </div>
+                    <button class="close-settings-btn" onclick="toggleTelemetrySettings()">Sulje</button>
+                </div>
+            </div>
+            
+            <div id="telemetry-container" class="telemetry-grid">
+                <!-- Temperature sensors -->
+                <!-- Combined heat pump temperatures -->
+                <div class="telemetry-card combined-temps" data-field="tep1,tep2,tep9">
+                    <div class="temp-row">
+                        <div class="temp-label">Lähtö</div>
+                        <div class="temp-value" id="tep2-value">--</div>
+                    </div>
+                    <div class="temp-row">
+                        <div class="temp-label">Pyynti</div>
+                        <div class="temp-value" id="tep9-value">--</div>
+                    </div>
+                    <div class="temp-row">
+                        <div class="temp-label">Vaihdin</div>
+                        <div class="temp-value" id="tep1-value">--</div>
+                    </div>
+                </div>
+                <div class="telemetry-card" data-field="tep3">
+                    <div class="telemetry-label">Varalla</div>
+                    <div class="telemetry-value" id="tep3-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep4">
+                    <div class="telemetry-label">Tuleva vesi</div>
+                    <div class="telemetry-value" id="tep4-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep5">
+                    <div class="telemetry-label">Lisäanturi 1</div>
+                    <div class="telemetry-value" id="tep5-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep6">
+                    <div class="telemetry-label">Lisäanturi 2</div>
+                    <div class="telemetry-value" id="tep6-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep7">
+                    <div class="telemetry-label">Lisäanturi 3</div>
+                    <div class="telemetry-value" id="tep7-value">--</div>
+                </div>
+                <div class="telemetry-card" data-field="tep8">
+                    <div class="telemetry-label">Ulkolämpö</div>
+                    <div class="thermometer-container">
+                        <div class="thermometer">
+                            <div class="thermometer-scale">
+                                <div class="scale-mark" data-temp="30"><span>30°</span></div>
+                                <div class="scale-mark" data-temp="20"><span>20°</span></div>
+                                <div class="scale-mark" data-temp="10"><span>10°</span></div>
+                                <div class="scale-mark" data-temp="0"><span>0°</span></div>
+                                <div class="scale-mark" data-temp="-10"><span>-10°</span></div>
+                                <div class="scale-mark" data-temp="-20"><span>-20°</span></div>
+                                <div class="scale-mark" data-temp="-30"><span>-30°</span></div>
+                            </div>
+                            <div class="thermometer-tube">
+                                <div class="thermometer-mercury" id="tep8-mercury"></div>
+                            </div>
+                            <div class="thermometer-bulb" id="tep8-bulb"></div>
+                        </div>
+                    </div>
+                    <div class="telemetry-value" id="tep8-value">--</div>
+                </div>
+                
+                <!-- Power and status -->
+                <div class="telemetry-card" data-field="pwr">
+                    <div class="telemetry-label">Tehokuorma</div>
+                    <div class="telemetry-value" id="pwr-value">--</div>
+                    <div class="power-leds" id="pwr-leds">
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                        <div class="power-led"></div>
+                    </div>
+                </div>
+                <div class="status-card" data-field="st1">
+                    <div class="telemetry-label">Käyntitila</div>
+                    <div class="current-value" id="st1-current">--</div>
+                    <div class="status-options" id="st1-options"></div>
+                </div>
+                <div class="status-card" data-field="st2">
+                    <div class="telemetry-label">Tehotaso</div>
+                    <div class="current-value" id="st2-current">--</div>
+                    <div class="status-options" id="st2-options"></div>
+                </div>
+                <div class="status-card" data-field="st3">
+                    <div class="telemetry-label">Käyttövesi</div>
+                    <div class="current-value" id="st3-current">--</div>
+                    <div class="status-options" id="st3-options"></div>
+                </div>
+                <div class="status-card" data-field="st4">
+                    <div class="telemetry-label">Yötila</div>
+                    <div class="current-value" id="st4-current">--</div>
+                    <div class="status-options" id="st4-options"></div>
+                </div>
+                <div class="status-card" data-field="st5">
+                    <div class="telemetry-label">Säästötila</div>
+                    <div class="current-value" id="st5-current">--</div>
+                    <div class="status-options" id="st5-options"></div>
+                </div>
+            </div>
+            
+            <button class="settings-btn" onclick="toggleTelemetrySettings()" style="margin-top: 20px; width: 100%;">⚙️ Asetukset</button>
+        </div>
+            </div>
+
+            <!-- Tab 2: Prices -->
+            <div class="tab-page">
+                <div class="section">
+            <div id="price-chart-container" class="chart-container">
+                <canvas id="price-chart"></canvas>
+            </div>
+            
+            <!-- Landscape controls wrapper for price tab -->
+            <div class="landscape-controls-wrapper" id="price-controls-wrapper">
+                <!-- Price date navigation -->
+                <div class="price-date-nav">
+                    <button class="date-nav-btn" onclick="changePriceDate(-1)">&#9664; Edellinen</button>
+                    <span id="price-date-display"></span>
+                    <button class="date-nav-btn" onclick="changePriceDate(1)">Seuraava &#9654;</button>
+                </div>
+                
+                <div id="schedule-legend" class="schedule-legend"></div>
+            </div>
+            
+            <!-- Landscape controls toggle -->
+            <div class="landscape-toggle" data-target="price">&#9650;</div>
+        </div>
+            </div>
+
+            <!-- Tab 3: History -->
+            <div class="tab-page">
+                <div class="section">
+            <div id="history-chart-container" class="chart-container">
+                <canvas id="history-chart"></canvas>
+            </div>
+            
+            <!-- Landscape controls wrapper -->
+            <div class="landscape-controls-wrapper">
+                <!-- Custom Legend -->
+                <div id="chart-legend" class="chart-legend"></div>
+                
+                <!-- Controls below chart -->
+                <div class="chart-controls-bottom">
+                    <div class="time-range-buttons">
+                        <button class="time-range-btn" data-hours="1">1h</button>
+                        <button class="time-range-btn" data-hours="6">6h</button>
+                        <button class="time-range-btn active" data-hours="24">24h</button>
+                        <button class="time-range-btn" data-hours="168">Viikko</button>
+                    </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="hide-zeros" checked>
+                        <span>Piilota nolla-arvot</span>
+                    </label>
+                    <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset</button>
+                </div>
+            </div>
+            
+            <!-- Landscape controls toggle -->
+            <div class="landscape-toggle" data-target="history">&#9650;</div>
+            
+            <div class="chart-hint">💡 Zoomaa: nipistä / scroll | Panoroi: pyyhkäise | Reset: nappi</div>
+        </div>
+            </div>
+
+            <!-- Tab 4: Settings (ESP32 only) -->
+            <div class="tab-page">
+                <div class="section">
+                    <div id="settings-container">
+                        <!-- Settings will be loaded here by JavaScript -->
+                        <div class="settings-loading">⏳ Ladataan asetuksia...</div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     
-    <script src="/js/app.js"></script>
-    <script>
-        // Load prices and schedules on page load
-        async function loadDashboard() {
-            try {
-                // Update time display
-                updateTimeDisplay();
-                setInterval(updateTimeDisplay, 1000);
-                
-                // Load config for links
-                loadConfigLinks();
-                
-                // Fetch prices and schedules
-                const [pricesResp, schedulesResp] = await Promise.all([
-                    fetch('/api/prices'),
-                    fetch('/api/schedules')
-                ]);
-                
-                if (!pricesResp.ok || !schedulesResp.ok) {
-                    throw new Error('API virhe');
-                }
-                
-                const prices = await pricesResp.json();
-                const schedules = await schedulesResp.json();
-                
-                renderPriceChart(prices, schedules);
-            } catch (error) {
-                document.getElementById('price-chart').innerHTML = 
-                    '<p style="color:#f59e0b;text-align:center;padding:20px;">Datan lataus epäonnistui. Aja optimointi ensin (Run Now).</p>';
-            }
-        }
-        
-        async function loadConfigLinks() {
-            try {
-                const resp = await fetch('/api/config');
-                if (!resp.ok) return;
-                const config = await resp.json();
-                
-                // Cloudflare Full GUI link
-                const cloudflareLink = document.getElementById('cloudflare-link');
-                cloudflareLink.href = 'https://nipo-a9u.pages.dev/';
-                cloudflareLink.style.display = 'inline';
-                
-                // Impromat device link
-                if (config.device_ip) {
-                    const deviceLink = document.getElementById('device-link');
-                    deviceLink.href = 'http://' + config.device_ip;
-                    deviceLink.style.display = 'inline';
-                }
-            } catch (error) {
-                console.log('Config load failed:', error);
-            }
-        }
-        
-        function updateTimeDisplay() {
-            const now = new Date();
-            const timeStr = now.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
-            const el = document.getElementById('time-display');
-            if (el) el.textContent = timeStr;
-        }
-        
-        function renderPriceChart(prices, schedules) {
-            const chartDiv = document.getElementById('price-chart');
-            if (!chartDiv) return;
-            
-            // Group prices by day
-            const days = {};
-            (prices.days || []).forEach(day => {
-                days[day.date] = day.prices || [];
-            });
-            
-            if (Object.keys(days).length === 0) {
-                chartDiv.innerHTML = '<p style="text-align:center;padding:20px;color:#8a9fc8;">Ei hintadataa. Aja optimointi ensin.</p>';
-                return;
-            }
-            
-            // Build optimized slots set
-            const optimizedSlots = new Set();
-            (schedules.periods || []).forEach(period => {
-                let t = period.start;
-                while (t < period.end) {
-                    optimizedSlots.add(t);
-                    t += 1800; // 30min
-                }
-            });
-            
-            // Build tabs HTML
-            let html = '<div class="tabs">';
-            Object.keys(days).forEach((date, i) => {
-                const active = i === 0 ? ' active' : '';
-                html += `<button class="tab-button${active}" onclick="switchTab(${i})">${formatDate(date)}</button>`;
-            });
-            html += '</div>';
-            
-            // Build tab contents
-            Object.keys(days).forEach((date, i) => {
-                const active = i === 0 ? ' active' : '';
-                html += `<div id="day-${i}" class="tab-content${active}">`;
-                html += renderDayPrices(days[date], optimizedSlots);
-                html += '</div>';
-            });
-            
-            chartDiv.innerHTML = html;
-        }
-        
-        function renderDayPrices(prices, optimizedSlots) {
-            if (!prices || prices.length === 0) {
-                return '<p style="text-align:center;padding:20px;color:#8a9fc8;">Ei dataa tälle päivälle.</p>';
-            }
-            
-            // Find min/max for scaling
-            let minPrice = Math.min(...prices.map(p => p.price));
-            let maxPrice = Math.max(...prices.map(p => p.price));
-            const priceRange = maxPrice - minPrice || 1;
-            
-            // Calculate average non-optimized price
-            const nonOptPrices = prices.filter(p => !optimizedSlots.has(p.timestamp));
-            const avgPrice = nonOptPrices.length > 0 
-                ? nonOptPrices.reduce((sum, p) => sum + p.price, 0) / nonOptPrices.length 
-                : 0;
-            
-            let html = '<div class="price-info">';
-            html += `Min: ${minPrice.toFixed(2)} c/kWh • Max: ${maxPrice.toFixed(2)} c/kWh • Keskim: ${avgPrice.toFixed(2)} c/kWh`;
-            html += '</div>';
-            html += '<div class="bars">';
-            
-            let lastHour = -1;
-            prices.forEach((entry, idx) => {
-                const date = new Date(entry.timestamp * 1000);
-                const hour = date.getHours();
-                const minute = date.getMinutes();
-                const isHourMark = minute === 0;
-                const isEven = idx % 2 === 0;
-                const isOptimized = optimizedSlots.has(entry.timestamp);
-                const now = Math.floor(Date.now() / 1000);
-                const isActive = entry.timestamp <= now && now < entry.timestamp + 1800;
-                
-                const barWidth = ((entry.price - minPrice) / priceRange) * 100;
-                let barClass = 'bar';
-                if (isOptimized) barClass += ' optimized';
-                else if (entry.price > avgPrice) barClass += ' expensive';
-                else barClass += ' cheap';
-                if (isActive) barClass += ' active';
-                
-                const rowClass = `bar-row ${isHourMark ? 'hour' : ''} ${isEven ? 'even' : 'odd'} ${isActive ? 'active-row' : ''}`;
-                const timeStr = isHourMark ? `${hour}:00` : `:${minute.toString().padStart(2, '0')}`;
-                
-                html += `<div class="${rowClass}">`;
-                html += `<div class="time">${timeStr}</div>`;
-                html += `<div class="bar-container"><div class="${barClass}" style="width:${barWidth}%" data-price="${entry.price.toFixed(2)} c/kWh"></div></div>`;
-                html += `<div class="price">${entry.price.toFixed(2)}</div>`;
-                html += '</div>';
-            });
-            
-            html += '</div>';
-            return html;
-        }
-        
-        function formatDate(dateStr) {
-            const d = new Date(dateStr);
-            const day = d.getDate();
-            const month = d.getMonth() + 1;
-            return `${day}.${month}.`;
-        }
-        
-        function switchTab(index) {
-            document.querySelectorAll('.tab-button').forEach((btn, i) => {
-                btn.classList.toggle('active', i === index);
-            });
-            document.querySelectorAll('.tab-content').forEach((content, i) => {
-                content.classList.toggle('active', i === index);
-            });
-        }
-        
-        // Load dashboard on page load
-        document.addEventListener('DOMContentLoaded', loadDashboard);
-    </script>
+    <!-- Password protection - load first -->
+    <script src="js/auth.js"></script>
+    
+    <script src="js/chart.min.js"></script>
+    <script src="js/chartjs-adapter-date-fns.min.js"></script>
+    <script src="js/chartjs-plugin-annotation.min.js"></script>
+    <script src="js/chartjs-plugin-zoom.min.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/app.js"></script>
 </body>
 </html>

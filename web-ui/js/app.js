@@ -1,13 +1,10 @@
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
 
-// API base URL (empty for same origin)
-const API_BASE = '';
-const SCHEDULES_API_BASE = '';
-const HISTORY_API_BASE = '';
-
-// Detect if running on ESP32 local network (not Cloudflare Pages)
-const isLocalESP32 = window.location.hostname !== 'nipo-a9u.pages.dev' && 
-                     !window.location.hostname.includes('pages.dev');
+// API base URLs - auto-detect environment
+const isCloudflare = window.location.hostname.includes('pages.dev');
+const API_BASE = isCloudflare ? 'https://telemetri-api.juhku1.workers.dev/api' : '/api';
+const SCHEDULES_API_BASE = API_BASE;
+const HISTORY_API_BASE = API_BASE;
 
 let priceChart = null;
 let historyChart = null;
@@ -53,8 +50,6 @@ function savePreferences() {
 // Initialize tabs
 function initTabs() {
     const wrapper = document.querySelector('.tabs-wrapper');
-    if (!wrapper) return; // Tabs don't exist on this page
-    
     const dots = document.querySelectorAll('.tab-dot');
     const leftArrow = document.querySelector('.tab-arrow-left');
     const rightArrow = document.querySelector('.tab-arrow-right');
@@ -201,8 +196,7 @@ function toggleTelemetrySettings() {
 function updateClock() {
     const now = new Date();
     const timeStr = now.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const el = document.getElementById('current-time');
-    if (el) el.textContent = timeStr;
+    document.getElementById('current-time').textContent = timeStr;
 }
 setInterval(updateClock, 1000);
 updateClock();
@@ -473,7 +467,6 @@ function getModeText(data) {
 
 function updateConnectionStatus() {
     const badge = document.getElementById('connection-status');
-    if (!badge) return; // Element doesn't exist on this page
     
     if (!latestTelemetry || !latestTelemetry.timestamp) {
         badge.textContent = '🔴 Ei dataa';
@@ -1189,57 +1182,29 @@ async function initDashboard() {
     console.log('[INIT] Starting dashboard initialization...');
     
     console.log('[INIT] Fetching initial data...');
-    try {
-        await fetchLatestTelemetry();
-        console.log('[INIT] Latest telemetry fetched');
-    } catch (e) {
-        console.log('[INIT] Telemetry fetch failed (expected on simple pages)');
-    }
+    await fetchLatestTelemetry();
+    console.log('[INIT] Latest telemetry fetched');
     
-    try {
-        await fetchPrices();
-        console.log('[INIT] Prices fetched');
-    } catch (e) {
-        console.log('[INIT] Prices fetch failed (expected on simple pages)');
-    }
+    await fetchPrices();
+    console.log('[INIT] Prices fetched');
     
-    try {
-        await fetchSchedules();
-        console.log('[INIT] Schedules fetched');
-    } catch (e) {
-        console.log('[INIT] Schedules fetch failed (expected on simple pages)');
-    }
+    await fetchSchedules();
+    console.log('[INIT] Schedules fetched');
     
-    try {
-        await fetchTelemetryHistory(currentTimeRange);
-        console.log('[INIT] Telemetry history fetched');
-    } catch (e) {
-        console.log('[INIT] History fetch failed (expected on simple pages)');
-    }
+    await fetchTelemetryHistory(currentTimeRange);
+    console.log('[INIT] Telemetry history fetched');
     
     // Load settings (ESP32 only)
-    try {
-        loadSettings();
-        console.log('[INIT] Settings loaded');
-    } catch (e) {
-        console.log('[INIT] Settings not available');
-    }
+    loadSettings();
+    console.log('[INIT] Settings loaded');
     
     // Initialize tabs
-    try {
-        initTabs();
-        console.log('[INIT] Tabs initialized');
-    } catch (e) {
-        console.log('[INIT] Tabs not available');
-    }
+    initTabs();
+    console.log('[INIT] Tabs initialized');
     
     // Initialize telemetry settings
-    try {
-        initTelemetrySettings();
-        console.log('[INIT] Telemetry settings initialized');
-    } catch (e) {
-        console.log('[INIT] Telemetry settings not available');
-    }
+    initTelemetrySettings();
+    console.log('[INIT] Telemetry settings initialized');
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {
@@ -1373,7 +1338,6 @@ function initLandscapeToggle() {
 
 async function loadSettings() {
     const container = document.getElementById('settings-container');
-    if (!container) return; // Settings container doesn't exist on this page
     
     // Check if running on ESP32
     if (!isLocalESP32) {
@@ -1704,12 +1668,6 @@ async function optimizeOnly() {
         
         if (data.success) {
             updateStepStatus('optimize', 'success', `${data.periods || 0} jaksoa`);
-            
-            // Refresh device timer display after successful optimization
-            if (document.getElementById('device-timer-display')) {
-                console.log('[JOB] Refreshing device timer display after optimization...');
-                await loadDeviceTimer();
-            }
         } else {
             throw new Error(data.message || 'Optimointi epäonnistui');
         }
@@ -1750,20 +1708,16 @@ async function runAllSteps() {
         return;
     }
     
-    if (!confirm('Aja kaikki vaiheet (Tallenna asetukset → Lataa hinnat → Optimoi → Tallenna pilveen)?')) {
+    if (!confirm('Aja kaikki vaiheet (Lataa hinnat → Optimoi → Tallenna pilveen)?')) {
         return;
     }
     
     // Reset all statuses
-    updateStepStatus('settings', 'pending');
     updateStepStatus('prices', 'pending');
     updateStepStatus('optimize', 'pending');
     updateStepStatus('upload', 'pending');
     
     // Run steps sequentially
-    await saveSettingsOnly();
-    if (jobStepStatus.settings !== 'success') return;
-    
     await fetchPricesOnly();
     if (jobStepStatus.prices !== 'success') return;
     
