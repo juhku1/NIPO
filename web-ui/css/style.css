@@ -501,7 +501,7 @@ h1 {
 }
 
 .status-card .current-value {
-    font-size: 0.9em;
+    font-size: 1.3em;
     color: #00d9ff;
     margin: 8px 0 12px 0;
     font-weight: 600;
@@ -520,13 +520,13 @@ h1 {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: 14px;
     color: #9fb2d4;
 }
 
 .status-option .code {
     font-family: 'Courier New', monospace;
-    font-size: 12px;
+    font-size: 13px;
     background: rgba(0, 217, 255, 0.1);
     padding: 2px 6px;
     border-radius: 4px;
