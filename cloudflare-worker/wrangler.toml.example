@@ -1,0 +1,8 @@
+name = "telemetri-api"
+main = "worker.js"
+compatibility_date = "2026-01-15"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "telemetry-db"
+database_id = "YOUR_DATABASE_ID_HERE"  # Replace with your D1 database ID from: wrangler d1 create telemetry-db
