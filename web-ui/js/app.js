@@ -1,5 +1,9 @@
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
 
+// API base URL (empty for same origin)
+const API_BASE = '';
+const SCHEDULES_API_BASE = '';
+
 let priceChart = null;
 let historyChart = null;
 let latestTelemetry = null;
@@ -462,6 +466,7 @@ function getModeText(data) {
 
 function updateConnectionStatus() {
     const badge = document.getElementById('connection-status');
+    if (!badge) return; // Element doesn't exist on this page
     
     if (!latestTelemetry || !latestTelemetry.timestamp) {
         badge.textContent = '🔴 Ei dataa';
