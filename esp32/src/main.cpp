@@ -1149,11 +1149,11 @@ bool connectWiFi() {
 
 void startAccessPoint() {
     WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP("ESP32-Vilp", "configure123");
+    WiFi.softAP("ESP32-Vilp", "nipo2026");
     
     Serial.println("✓ Access Point started");
     Serial.printf("  SSID: ESP32-Vilp\n");
-    Serial.printf("  Password: configure123\n");
+    Serial.printf("  Password: nipo2026\n");
     Serial.printf("  IP: %s\n", WiFi.softAPIP().toString().c_str());
 }
 

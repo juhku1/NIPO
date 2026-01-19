@@ -3,7 +3,7 @@
 ESP32 käynnistää aina oman WiFi Access Pointin (AP), jonka avulla laitteeseen voi yhdistää suoraan esimerkiksi ensiasetuksia tai vianmääritystä varten. AP on päällä riippumatta siitä, onko laite yhdistetty kotiverkkoon.
 
 - **SSID:** ESP32-Vilp
-- **Salasana:** configure123
+- **Salasana:** nipo2026
 - **AP-tila:** Käytössä aina (myös kun laite on yhdistetty WiFi-verkkoon)
 
 Tämän lisäksi laite yrittää yhdistää konfiguroituun WiFi-verkkoon (STA-tila), jos SSID on asetettu asetuksissa. Molemmat tilat ovat käytössä samanaikaisesti (WIFI_AP_STA).

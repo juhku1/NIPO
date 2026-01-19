@@ -1,6 +1,6 @@
 // Simple password protection for dashboard
 (function() {
-    const CORRECT_PASSWORD = 'CHANGE_THIS_PASSWORD'; // ⚠️ IMPORTANT: Change this to your own secure password!
+    const CORRECT_PASSWORD = 'nipo2026'; // ⚠️ IMPORTANT: Change this to your own secure password!
     const AUTH_KEY = 'nipo_auth_token';
     
     // Check if already authenticated
