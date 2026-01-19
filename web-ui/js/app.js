@@ -410,15 +410,19 @@ function updateStatusField(fieldId, value) {
         currentEl.textContent = '--';
     }
     
-    // Build options list
+    // Build options list, skip first option for st1 and st2
     let optionsHtml = '';
     let matched = false;
-    
+    let skipFirst = (fieldId === 'st1' || fieldId === 'st2');
+    let first = true;
     for (const [code, desc] of Object.entries(options)) {
+        if (skipFirst && first) {
+            first = false;
+            continue;
+        }
         const codeNum = parseInt(code);
         const isActive = val === codeNum;
         if (isActive) matched = true;
-        
         const activeClass = isActive ? ' active' : '';
         optionsHtml += `<div class="status-option${activeClass}">`;
         optionsHtml += `<span class="code">${code}</span>`;
