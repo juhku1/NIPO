@@ -378,7 +378,7 @@ h1 {
     flex-direction: column-reverse;
     gap: 4px;
     margin-top: 8px;
-    height: 100px;
+    height: 150px;
 }
 
 .power-led {
@@ -839,7 +839,7 @@ h1 {
 }
 
 .temp-value {
-    font-size: 1.6em;
+    font-size: 2em;
     font-weight: 700;
     color: #00d9ff;
 }
