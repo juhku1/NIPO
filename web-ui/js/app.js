@@ -3,6 +3,11 @@
 // API base URL (empty for same origin)
 const API_BASE = '';
 const SCHEDULES_API_BASE = '';
+const HISTORY_API_BASE = '';
+
+// Detect if running on ESP32 local network (not Cloudflare Pages)
+const isLocalESP32 = window.location.hostname !== 'nipo-a9u.pages.dev' && 
+                     !window.location.hostname.includes('pages.dev');
 
 let priceChart = null;
 let historyChart = null;
@@ -48,6 +53,8 @@ function savePreferences() {
 // Initialize tabs
 function initTabs() {
     const wrapper = document.querySelector('.tabs-wrapper');
+    if (!wrapper) return; // Tabs don't exist on this page
+    
     const dots = document.querySelectorAll('.tab-dot');
     const leftArrow = document.querySelector('.tab-arrow-left');
     const rightArrow = document.querySelector('.tab-arrow-right');
@@ -1182,29 +1189,57 @@ async function initDashboard() {
     console.log('[INIT] Starting dashboard initialization...');
     
     console.log('[INIT] Fetching initial data...');
-    await fetchLatestTelemetry();
-    console.log('[INIT] Latest telemetry fetched');
+    try {
+        await fetchLatestTelemetry();
+        console.log('[INIT] Latest telemetry fetched');
+    } catch (e) {
+        console.log('[INIT] Telemetry fetch failed (expected on simple pages)');
+    }
     
-    await fetchPrices();
-    console.log('[INIT] Prices fetched');
+    try {
+        await fetchPrices();
+        console.log('[INIT] Prices fetched');
+    } catch (e) {
+        console.log('[INIT] Prices fetch failed (expected on simple pages)');
+    }
     
-    await fetchSchedules();
-    console.log('[INIT] Schedules fetched');
+    try {
+        await fetchSchedules();
+        console.log('[INIT] Schedules fetched');
+    } catch (e) {
+        console.log('[INIT] Schedules fetch failed (expected on simple pages)');
+    }
     
-    await fetchTelemetryHistory(currentTimeRange);
-    console.log('[INIT] Telemetry history fetched');
+    try {
+        await fetchTelemetryHistory(currentTimeRange);
+        console.log('[INIT] Telemetry history fetched');
+    } catch (e) {
+        console.log('[INIT] History fetch failed (expected on simple pages)');
+    }
     
     // Load settings (ESP32 only)
-    loadSettings();
-    console.log('[INIT] Settings loaded');
+    try {
+        loadSettings();
+        console.log('[INIT] Settings loaded');
+    } catch (e) {
+        console.log('[INIT] Settings not available');
+    }
     
     // Initialize tabs
-    initTabs();
-    console.log('[INIT] Tabs initialized');
+    try {
+        initTabs();
+        console.log('[INIT] Tabs initialized');
+    } catch (e) {
+        console.log('[INIT] Tabs not available');
+    }
     
     // Initialize telemetry settings
-    initTelemetrySettings();
-    console.log('[INIT] Telemetry settings initialized');
+    try {
+        initTelemetrySettings();
+        console.log('[INIT] Telemetry settings initialized');
+    } catch (e) {
+        console.log('[INIT] Telemetry settings not available');
+    }
     
     // Apply saved time range
     document.querySelectorAll('.time-range-btn').forEach(btn => {
@@ -1338,6 +1373,7 @@ function initLandscapeToggle() {
 
 async function loadSettings() {
     const container = document.getElementById('settings-container');
+    if (!container) return; // Settings container doesn't exist on this page
     
     // Check if running on ESP32
     if (!isLocalESP32) {
