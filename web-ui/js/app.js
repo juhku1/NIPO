@@ -1234,10 +1234,14 @@ async function initDashboard() {
     // Auto-refresh telemetry every 30 seconds
     setInterval(() => {
         fetchLatestTelemetry();
-        fetchPrices();
-        fetchSchedules();
         fetchTelemetryHistory(currentTimeRange);
     }, 30000);
+    
+    // Auto-refresh prices and schedules every 5 minutes (they update once daily)
+    setInterval(() => {
+        fetchPrices();
+        fetchSchedules();
+    }, 300000);
     
     // Update connection status every 5 seconds to show elapsed time
     setInterval(() => {

@@ -14,6 +14,7 @@ NIPO on ESP32-pohjainen lämpöpumppuohjain, joka optimoi energiankulutusta Nord
 
 ## Quick Deployment
 
+### Linux/Mac (bash)
 
 **ESP32 firmware update:**
 ```bash
@@ -25,6 +26,47 @@ cd scripts
 ```bash
 cd scripts
 ./deploy.sh worker      # Päivitä Cloudflare Worker
+```
+
+### Windows (PowerShell)
+
+**Web UI päivitys ESP32:lle:**
+```powershell
+# Siirry projektin juurihakemistoon (esim. F:\Platformio\heatpump\NIPO)
+cd F:\Platformio\heatpump\NIPO
+
+# Kopioi Web UI tiedostot ESP32:n data-kansioon ja lataa laitteelle
+Copy-Item -Recurse -Force web-ui\* esp32\data\
+cd esp32
+pio run --target uploadfs
+```
+
+**Firmware päivitys ESP32:lle:**
+```powershell
+# Siirry projektin juurihakemistoon
+cd F:\Platformio\heatpump\NIPO\esp32
+
+# Käännä ja lataa firmware
+pio run --target upload
+```
+
+**Päivitä pilvipalvelu (Cloudflare Pages):**
+```powershell
+# Siirry projektin juurihakemistoon
+cd F:\Platformio\heatpump\NIPO
+
+# Tallenna muutokset Gitiin
+git add web-ui
+git commit -m "UI: kuvaus muutoksesta"
+git push
+
+# Cloudflare Pages päivittyy automaattisesti Gitistä
+```
+
+**Cloudflare Worker päivitys:**
+```powershell
+cd cloudflare-worker
+wrangler deploy
 ```
 
 **Web UI päivitys:**
@@ -187,7 +229,15 @@ Access ESP32 web UI:
 2. Stores locally in JSONL files
 3. Aggregates to 30-minute intervals for heat pump control
 4. Optionally pushes raw 15-minute data to Cloudflare Worker
-5. Web UI fetches from both local and cloud sources
+5. Web UI fetches from both local and cloud sources every 30 seconds
+
+**Update intervals:**
+- **Nordpool prices:** Updated once daily (new prices available ~14:00 EET)
+- **Optimization schedules:** Calculated once daily or on manual trigger
+- **Telemetry data:** Polled from heat pump every 15 minutes
+- **Web UI refresh:** 
+  - Telemetry: every 30 seconds
+  - Prices/schedules: every 5 minutes
 
 
 ## Kehitys
