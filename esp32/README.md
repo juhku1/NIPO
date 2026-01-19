@@ -1,13 +1,9 @@
 # Impromat Nordpool Price Optimizer for ESP32
 
-Author: Juha-Matti Sotalo  
+Author: Juha-Matti Mäntylä  
 License: GNU Affero General Public License v3.0 (AGPL-3.0)
 
-A C++ implementation for ESP32 using PlatformIO and Arduino framework to optimize device operation based on Nordpool spot electricity prices.
-
-## Credits
-
-Price data fetching implementation utilizes the [shelly-porssisahko-en](https://github.com/jisotalo/shelly-porssisahko-en) project for Elering API integration and CSV parsing logic.
+A C++ implementation for ESP32 using PlatformIO and Arduino framework to optimize Impromat device operation based on Nordpool spot electricity prices.
 
 ## Hardware
 
@@ -21,10 +17,14 @@ Price data fetching implementation utilizes the [shelly-porssisahko-en](https://
 - ✅ WiFi AP mode for initial configuration
 - ✅ Web interface (settings, dashboard)
 - ✅ Configuration stored in NVS (Preferences)
-- ✅ Nordpool price fetching (Elering CSV)
+- ✅ Nordpool price fetching (Elering CSV with HTTPS)
+- ✅ EET timezone handling with automatic DST support
 - ✅ 30 min aggregation for device, 15 min raw retained for cloud
 - ✅ Push raw 15 min prices to Cloudflare D1 (/prices)
-- ⏳ Device timer control (TODO)
+- ✅ Device timer control (read/write optimization periods)
+- ✅ Price optimization algorithm
+- ✅ Settings hot-reload without device reset
+- ✅ Cache-busting for web UI updates
 
 ## Installation
 
@@ -79,6 +79,11 @@ pio device monitor --port /dev/ttyACM0 --baud 115200
 - **/config** - Settings page
 - **/api/config** (POST) - Save configuration
 - **/api/run** (POST) - Trigger job immediately
+- **/api/prices** (GET) - Get prices for date (15min resolution)
+- **/api/schedules** (GET) - Get optimized heating periods
+- **/api/device/timer** (GET) - Read current heat pump timer
+- **/api/settings/network** (POST) - Update device & network settings
+- **/api/settings/optimization** (POST) - Update optimization settings
 - **/api/debug/raw-prices** (GET) - Show raw/device cache counts
 - **/api/test/push-raw** (POST) - Push cached 15 min prices to Cloudflare now
 - **/api/refetch-prices** (POST) - Clear caches, refetch Elering, push raw
@@ -90,49 +95,67 @@ pio device monitor --port /dev/ttyACM0 --baud 115200
 - Optimization parameters (reduction_hours, max_periods)
 - Schedule time (hour/minute)
 - Cloudflare settings: `cloudflare_enabled`, `cloudflare_telemetry_url` (set in UI, base URL e.g. `https://your-worker.workers.dev/write`)
+- Timezone: EET-2EEST (UTC+2/+3) with automatic DST transitions
 
-Price flow and Cloudflare push
+## Time handling
+
+- **Elering API**: Returns EET datetime strings (DD.MM.YYYY HH:MM)
+- **ESP32 parsing**: Uses `mktime()` to convert EET → UTC time_t internally
+- **Storage**: All time_t values stored as UTC (Unix standard)
+- **Display**: Uses `localtime_r()` to convert UTC → EET for display/device
+- **Heat pump**: Receives local time (EET/EEST) matching web UI display
+- **API responses**: JSON timestamps in local time (EET/EEST) for chart accuracy
+
+## Price flow and Cloudflare push
+
 - ESP32 fetches Elering prices (15 min), aggregates 2×15→30 for device, keeps raw 15 for cloud.
 - After a successful fetch, raw 15 min entries are posted to Worker `/prices` (URL built from config base URL by replacing `/write`).
 - Manual push via `POST /api/test/push-raw` sends all cached raw entries again.
 - D1 table: `prices(timestamp, price, area)` holds the 15 min data.
 
 Notes
-- HTTPS to Cloudflare uses WiFiClientSecure with `setInsecure()`.
+- HTTPS to Elering and Cloudflare uses WiFiClientSecure with `setInsecure()`.
 - Serial log on push: `[Cloudflare] POST /prices -> <code> (items=N)`.
+- Settings changes apply immediately without device reset (DeviceAPI/Optimizer reinitialize).
+- Web UI includes cache-busting headers to prevent stale files after updates.
 
 ## Development
 
 ### Project Structure
 
 ```
-esp32-platformio/
+esp32/
 ├── platformio.ini          # PlatformIO configuration
+├── data/                   # LittleFS web UI files (index.html, css, js)
 ├── src/
-│   └── main.cpp           # Main application
-├── include/               # Header files (empty for now)
-├── lib/                   # Custom libraries (empty for now)
-└── test/                  # Unit tests (empty for now)
+│   ├── main.cpp           # Main application & web server
+│   ├── PriceAPI.cpp       # Elering API client & price storage
+│   ├── Optimizer.cpp      # Price optimization algorithm
+│   └── DeviceAPI.cpp      # Heat pump communication
+├── include/
+│   ├── PriceAPI.h
+│   ├── Optimizer.h
+│   └── DeviceAPI.h
+└── docs/                  # API documentation
 ```
 
 ### Libraries Used
 
 - **ArduinoJson** (7.4.2) - JSON parsing
-- **ESPAsyncWebServer** - Async web server
-- **AsyncTCP** - Async TCP library for ESP32
+- **ESPAsyncWebServer** (3.6.0) - Async web server
+- **AsyncTCP** (3.3.2) - Async TCP library for ESP32
 - **Preferences** (built-in) - NVS storage
 - **HTTPClient** (built-in) - HTTP requests
+- **WiFiClientSecure** (built-in) - HTTPS support
+- **LittleFS** (built-in) - Filesystem for web UI
 
 ### TODO
 
-- [ ] Port Nordpool price API (HTTPClient + CSV parsing)
-- [ ] Port optimization logic from Python
-- [ ] Device timer control (HTTP POST with Basic Auth)
-- [ ] Data storage to SPIFFS/LittleFS
-- [ ] Scheduled tasks (ESP32 Timer)
-- [ ] Temperature monitoring
 - [ ] Captive portal for AP mode
 - [ ] OTA updates
+- [ ] Historical data visualization
+- [ ] Temperature monitoring integration
+- [ ] Advanced optimization strategies
 
 ## Troubleshooting
 
@@ -163,14 +186,15 @@ pio run --target upload --upload-port /dev/ttyACM0
 
 ## Memory Usage
 
-Current build (basic version):
-- **RAM**: 13.7% (45 KB / 320 KB)
-- **Flash**: 25.2% (791 KB / 3 MB)
+Current build (full implementation):
+- **RAM**: ~14.5% (47 KB / 320 KB)
+- **Flash**: ~36.2% (1.14 MB / 3 MB)
 
-Plenty of room for:
-- Price data (6 months ≈ 2-3 MB)
+Includes:
+- Price data caching (15min + 30min aggregates)
+- Full web UI with Chart.js
 - Optimization algorithms
-- Web assets (HTML/CSS/JS)
+- Device communication
 
 ## License
 
