@@ -376,6 +376,11 @@ void setup() {
                     time_t now = time(nullptr);
                     Serial.println("✓ Time synchronized from heat pump");
                     Serial.printf("  Current time: %s", ctime(&now));
+                    
+                    // Set timezone to EET/EEST so mktime/localtime work correctly
+                    Serial.println("Setting timezone to EET/EEST...");
+                    configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org");
+                    Serial.println("✓ Timezone configured");
                 } else {
                     Serial.println("✗ Time synchronization from heat pump failed");
                     Serial.println("  Falling back to NTP time sync...");
