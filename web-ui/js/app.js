@@ -1662,6 +1662,12 @@ async function optimizeOnly() {
         
         if (data.success) {
             updateStepStatus('optimize', 'success', `${data.periods || 0} jaksoa`);
+            
+            // Refresh device timer display after successful optimization
+            if (document.getElementById('device-timer-display')) {
+                console.log('[JOB] Refreshing device timer display after optimization...');
+                await loadDeviceTimer();
+            }
         } else {
             throw new Error(data.message || 'Optimointi epäonnistui');
         }
@@ -1702,16 +1708,20 @@ async function runAllSteps() {
         return;
     }
     
-    if (!confirm('Aja kaikki vaiheet (Lataa hinnat → Optimoi → Tallenna pilveen)?')) {
+    if (!confirm('Aja kaikki vaiheet (Tallenna asetukset → Lataa hinnat → Optimoi → Tallenna pilveen)?')) {
         return;
     }
     
     // Reset all statuses
+    updateStepStatus('settings', 'pending');
     updateStepStatus('prices', 'pending');
     updateStepStatus('optimize', 'pending');
     updateStepStatus('upload', 'pending');
     
     // Run steps sequentially
+    await saveSettingsOnly();
+    if (jobStepStatus.settings !== 'success') return;
+    
     await fetchPricesOnly();
     if (jobStepStatus.prices !== 'success') return;
     

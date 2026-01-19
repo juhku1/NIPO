@@ -28,6 +28,8 @@ struct OptimizedPeriod {
     time_t end;           // End timestamp
     float duration_hours; // Duration in hours
     float avg_price;      // Average price (c/kWh)
+    uint8_t start_slot;   // 0-144 (10 min slots), 255 = unset
+    uint8_t end_slot;     // 0-144 (10 min slots), 255 = unset
 };
 
 // Device status from status.xml

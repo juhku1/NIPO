@@ -7,6 +7,7 @@
 #include <set>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
+#include <WiFiClientSecure.h>
 #include "esp_task_wdt.h"
 
 // Conversion factor: EUR/MWh to c/kWh
@@ -21,12 +22,15 @@ PriceAPI::PriceAPI(const char* country) {
 }
 
 bool PriceAPI::fetchPrices(const char* startDateTime, const char* endDateTime) {
+    WiFiClientSecure client;
+    client.setInsecure();  // Skip SSL certificate validation for HTTPS
+    
     HTTPClient http;
     // Build URL with start and end date parameters
     char url[512];
     snprintf(url, sizeof(url), ELERING_API_URL, _country.c_str(), startDateTime, endDateTime);
     Serial.printf("[PriceAPI] Fetching: %s\n", url);
-    http.begin(url);
+    http.begin(client, url);
     http.setTimeout(30000);  // 30 seconds timeout
     int httpCode = http.GET();
     if (httpCode != 200) {
@@ -172,7 +176,7 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
             if (lineCount > 1 && lineLen > 10) {
                 // CSV format: "timestamp(UTC)";"datetime(EET)";"price"
                 // Example: "1767996000";"10.01.2026 00:00";"77,53"
-                // Remove quotes and find semicolons
+                // USE EET datetime (second column) instead of UTC timestamp
                 char* semi1 = strchr(line, ';');
                 if (semi1) {
                     *semi1 = '\0';  // Null-terminate timestamp field
@@ -184,14 +188,40 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         char* datetimeStr = semi1 + 1;
                         char* priceStr = semi2 + 1;
                         
-                        // Remove quotes from UTC timestamp: "1767996000" -> 1767996000
-                        if (timestampStr[0] == '"') timestampStr++;
-                        char* endQuote = strchr(timestampStr, '"');
+                        // Remove quotes from EET datetime: "18.01.2026 00:00" -> 18.01.2026 00:00
+                        if (datetimeStr[0] == '"') datetimeStr++;
+                        char* endQuote = strchr(datetimeStr, '"');
                         if (endQuote) *endQuote = '\0';
                         
-                        // Parse UTC timestamp directly from first column
-                        // Elering provides Unix timestamp in UTC in first column
-                        time_t timestamp = atol(timestampStr);
+                        // Parse EET datetime: "18.01.2026 00:00"
+                        // Format: DD.MM.YYYY HH:MM
+                        struct tm timeinfo = {0};
+                        int day, month, year, hour, minute;
+                        if (sscanf(datetimeStr, "%d.%d.%d %d:%d", &day, &month, &year, &hour, &minute) == 5) {
+                            timeinfo.tm_mday = day;
+                            timeinfo.tm_mon = month - 1;  // 0-11
+                            timeinfo.tm_year = year - 1900;
+                            timeinfo.tm_hour = hour;
+                            timeinfo.tm_min = minute;
+                            timeinfo.tm_sec = 0;
+                            timeinfo.tm_isdst = -1;  // Auto-detect DST
+                        } else {
+                            // Parsing failed, skip this line
+                            if (*ptr == '\n') ptr++;
+                            lineStart = ptr;
+                            lineCount++;
+                            continue;
+                        }
+                        
+                        // Convert to timestamp - mktime interprets as local time (EET/EEST)
+                        time_t timestamp = mktime(&timeinfo);
+                        if (timestamp == -1) {
+                            // Invalid time, skip
+                            if (*ptr == '\n') ptr++;
+                            lineStart = ptr;
+                            lineCount++;
+                            continue;
+                        }
                         
                         // Remove quotes from price: "77,53" -> 77,53
                         if (priceStr[0] == '"') priceStr++;
@@ -206,10 +236,10 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
                         float eurMwh = atof(priceStr);
                         float price = convertPrice(eurMwh);
                         
-                        // Create date key (YYYY-MM-DD) from UTC time
-                        struct tm* timeinfo = gmtime(&timestamp);
+                        // Create date key (YYYY-MM-DD) from EET time
+                        struct tm* timeinfo_ptr = localtime(&timestamp);
                         char dateKey[11];
-                        strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo);
+                        strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo_ptr);
                         String dateKeyStr(dateKey);
                         
                         // Store raw 15min entry for cloud

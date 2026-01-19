@@ -1229,6 +1229,20 @@ void setupWebServer() {
         }
         
         saveConfig();
+        
+        // Reinitialize DeviceAPI if device IP is configured
+        if (strlen(config.device_ip) > 0) {
+            Serial.printf("Reinitializing DeviceAPI for %s...\n", config.device_ip);
+            if (deviceAPI != nullptr) {
+                delete deviceAPI;
+            }
+            deviceAPI = new DeviceAPI(
+                config.device_ip,
+                config.device_username,
+                config.device_password
+            );
+            Serial.println("✓ DeviceAPI reinitialized with new settings");
+        }
 
         // Only save - do NOT trigger job or reinit
         request->send(200, "application/json", "{\"success\":true}");
@@ -1262,6 +1276,21 @@ void setupWebServer() {
         }
         
         saveConfig();
+        
+        // Reinitialize Optimizer with new settings
+        Serial.println("Reinitializing Optimizer with new settings...");
+        if (optimizer != nullptr) {
+            delete optimizer;
+        }
+        optimizer = new Optimizer(
+            config.reduction_hours,
+            config.max_periods,
+            30,  // 30-min slots
+            0.5, // min period hours (default)
+            config.max_period_hours,
+            config.min_gap_hours
+        );
+        Serial.println("✓ Optimizer reinitialized");
         
         // Just save - do NOT trigger job
         Serial.println("✓ Optimization settings saved");
@@ -1346,8 +1375,8 @@ void setupWebServer() {
                 uint8_t startSlot = timerParams[startKey];
                 uint8_t endSlot = timerParams[endKey];
                 
-                // Skip empty periods (255 = not set)
-                if (startSlot == 255 || endSlot == 255) {
+                // Skip empty periods (255 = not set, or both 0 = disabled)
+                if (startSlot == 255 || endSlot == 255 || (startSlot == 0 && endSlot == 0)) {
                     continue;
                 }
                 
@@ -1638,9 +1667,9 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string with Z suffix
+                    // Format timestamp as ISO string (local time EET/EEST)
                     struct tm timeBuf;
-                    gmtime_r(&entry.timestamp, &timeBuf);
+                    localtime_r(&entry.timestamp, &timeBuf);
                     char isoTimestamp[30];
                     strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
                     
@@ -1670,8 +1699,8 @@ void setupWebServer() {
             // Convert optimizedPeriods to schedule format
             for (const auto& period : optimizedPeriods) {
                 struct tm startTm, endTm;
-                gmtime_r(&period.start, &startTm);
-                gmtime_r(&period.end, &endTm);
+                localtime_r(&period.start, &startTm);
+                localtime_r(&period.end, &endTm);
                 
                 char startDate[11], endDate[11];
                 strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTm);
@@ -1777,9 +1806,9 @@ void setupWebServer() {
     // Root page - serves static index.html from LittleFS
     server.on("/", HTTP_GET, handleRoot);
     
-    // Static file serving for Web UI assets
-    server.serveStatic("/css/", LittleFS, "/css/");
-    server.serveStatic("/js/", LittleFS, "/js/");
+    // Static file serving for Web UI assets - no caching to always serve latest files
+    server.serveStatic("/css/", LittleFS, "/css/").setCacheControl("no-cache, no-store, must-revalidate");
+    server.serveStatic("/js/", LittleFS, "/js/").setCacheControl("no-cache, no-store, must-revalidate");
 }
 
 struct StatusOption {
@@ -2218,12 +2247,17 @@ String generatePriceChart(const DeviceStatus* latestStatus,
 }
 
 void handleRoot(AsyncWebServerRequest *request) {
-    // Serve static index.html from LittleFS
+    // Serve static index.html from LittleFS with no-cache headers
     if (!LittleFS.exists("/index.html")) {
         request->send(500, "text/plain", "Web UI not found. Upload filesystem with: pio run --target uploadfs");
         return;
     }
-    request->send(LittleFS, "/index.html", "text/html");
+    
+    AsyncWebServerResponse *response = request->beginResponse(LittleFS, "/index.html", "text/html");
+    response->addHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    response->addHeader("Pragma", "no-cache");
+    response->addHeader("Expires", "0");
+    request->send(response);
 }
 
 void handleActivityLog(AsyncWebServerRequest *request) {

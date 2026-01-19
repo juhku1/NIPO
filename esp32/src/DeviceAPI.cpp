@@ -125,8 +125,8 @@ bool DeviceAPI::httpPost(const char* endpoint, const std::map<String, uint8_t>& 
 }
 
 bool DeviceAPI::parseTimerHTML(const String& html, std::map<String, uint8_t>& params) {
-    // Parse HTML for: <input name="p0" value="36">
-    // Pattern: name="pX" value="Y"
+    // Parse HTML for: <input type="hidden" name="p0" value="36" />
+    // timer.htm contains hidden input fields with timer values
     
     int pos = 0;
     while (true) {
@@ -134,13 +134,13 @@ bool DeviceAPI::parseTimerHTML(const String& html, std::map<String, uint8_t>& pa
         int inputStart = html.indexOf("<input", pos);
         if (inputStart == -1) break;
         
-        // Find closing >
+        // Find closing tag (either > or />)
         int inputEnd = html.indexOf('>', inputStart);
         if (inputEnd == -1) break;
         
         String tag = html.substring(inputStart, inputEnd + 1);
         
-        // Extract name="pX"
+        // Extract name="pX" - must start with 'p' followed by digits
         int nameStart = tag.indexOf("name=\"p");
         if (nameStart == -1) {
             nameStart = tag.indexOf("name='p");
@@ -150,16 +150,25 @@ bool DeviceAPI::parseTimerHTML(const String& html, std::map<String, uint8_t>& pa
             continue;
         }
         
-        int nameEnd = tag.indexOf('"', nameStart + 6);
+        // Find end of name attribute
+        int nameValueStart = nameStart + 6;  // After 'name="' or "name='"
+        int nameEnd = tag.indexOf('"', nameValueStart);
         if (nameEnd == -1) {
-            nameEnd = tag.indexOf('\'', nameStart + 6);
+            nameEnd = tag.indexOf('\'', nameValueStart);
         }
         if (nameEnd == -1) {
             pos = inputEnd + 1;
             continue;
         }
         
-        String paramName = tag.substring(nameStart + 6, nameEnd);
+        // Extract full parameter name (e.g., "p0", "p23", etc.)
+        String fullParamName = tag.substring(nameValueStart, nameEnd);
+        
+        // Validate it's a timer parameter (p followed by digits)
+        if (!fullParamName.startsWith("p") || fullParamName.length() < 2) {
+            pos = inputEnd + 1;
+            continue;
+        }
         
         // Extract value="Y"
         int valueStart = tag.indexOf("value=\"");
@@ -171,19 +180,20 @@ bool DeviceAPI::parseTimerHTML(const String& html, std::map<String, uint8_t>& pa
             continue;
         }
         
-        int valueEnd = tag.indexOf('"', valueStart + 7);
+        int valueValueStart = valueStart + 7;  // After 'value="' or "value='"
+        int valueEnd = tag.indexOf('"', valueValueStart);
         if (valueEnd == -1) {
-            valueEnd = tag.indexOf('\'', valueStart + 7);
+            valueEnd = tag.indexOf('\'', valueValueStart);
         }
         if (valueEnd == -1) {
             pos = inputEnd + 1;
             continue;
         }
         
-        String paramValue = tag.substring(valueStart + 7, valueEnd);
+        String paramValue = tag.substring(valueValueStart, valueEnd);
         
-        // Store parameter
-        params[String("p") + paramName] = paramValue.toInt();
+        // Store parameter with full name (p0, p1, etc.)
+        params[fullParamName] = paramValue.toInt();
         
         pos = inputEnd + 1;
     }
