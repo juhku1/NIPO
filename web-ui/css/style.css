@@ -944,7 +944,7 @@ h1 {
 }
 
 /* Responsive */
-@media (max-width: 768px) {
+@media (max-width: 768px) and (orientation: portrait) {
     #history-chart-container {
         height: 400px;
     }
@@ -960,6 +960,11 @@ h1 {
     
     h1 {
         font-size: 2em;
+    }
+    
+    .telemetry-grid,
+    #telemetry-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
     }
     
     .chart-container {
