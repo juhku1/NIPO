@@ -190,7 +190,8 @@ function toggleTelemetrySettings() {
 function updateClock() {
     const now = new Date();
     const timeStr = now.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    document.getElementById('current-time').textContent = timeStr;
+    const el = document.getElementById('current-time');
+    if (el) el.textContent = timeStr;
 }
 setInterval(updateClock, 1000);
 updateClock();
