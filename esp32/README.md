@@ -5,6 +5,29 @@ License: GNU Affero General Public License v3.0 (AGPL-3.0)
 
 A C++ implementation for ESP32 using PlatformIO and Arduino framework to optimize Impromat device operation based on Nordpool spot electricity prices.
 
+## Quick Start - Päivitä järjestelmä
+
+```bash
+# 1. Siirry projektikansioon
+cd /home/juha-matti/vilp-heatpump-system
+
+# 2. Päivitä ESP32 (firmware + web UI)
+./deploy.sh esp32
+
+# TAI erikseen:
+# - Vain firmware: cd esp32 && pio run --target upload
+# - Vain filesystem: cd esp32 && pio run --target uploadfs
+# - Build ilman uploadia: cd esp32 && pio run
+
+# 3. Päivitä Cloudflare Worker (valinnainen)
+./deploy.sh worker
+
+# 4. Päivitä kaikki
+./deploy.sh all
+```
+
+**Huom:** Web UI -tiedostot ovat symlinkattuja `web-ui/` ↔ `esp32/data/`, joten muutokset päivittyvät automaattisesti molemmin suuntiin.
+
 ## Hardware
 
 - **Board**: ESP32-S3-DevKitC-1 (or compatible)
