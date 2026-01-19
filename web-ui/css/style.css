@@ -962,10 +962,6 @@ h1 {
         font-size: 2em;
     }
     
-    .telemetry-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-    
     .chart-container {
         height: 250px;
     }
