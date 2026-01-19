@@ -1672,9 +1672,10 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string (local time EET/EEST)
+                    // Format timestamp as ISO string in UTC
+                    // Convert from local time (EET/EEST) to UTC
                     struct tm timeBuf;
-                    localtime_r(&entry.timestamp, &timeBuf);
+                    gmtime_r(&entry.timestamp, &timeBuf);  // Use gmtime instead of localtime
                     char isoTimestamp[30];
                     strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
                     
