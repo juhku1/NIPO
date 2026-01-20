@@ -569,9 +569,25 @@ async function fetchPrices() {
         const dateStr = `${year}-${month}-${day}`;
         const data = await fetchPricesWithFallback(dateStr);
         updatePriceDateDisplay();
-        if (data && data.prices && data.prices.length > 0) {
-            currentPrices = data.prices;
-            renderPriceChart(data.prices);
+        let pricesArr = null;
+        if (data) {
+            if (data.prices && Array.isArray(data.prices) && data.prices.length > 0) {
+                pricesArr = data.prices;
+            } else if (data.days && Array.isArray(data.days)) {
+                // ESP32: etsi oikea päivä
+                const year = priceDate.getFullYear();
+                const month = String(priceDate.getMonth() + 1).padStart(2, '0');
+                const day = String(priceDate.getDate()).padStart(2, '0');
+                const dateStr = `${year}-${month}-${day}`;
+                const dayObj = data.days.find(d => d.date === dateStr);
+                if (dayObj && Array.isArray(dayObj.prices) && dayObj.prices.length > 0) {
+                    pricesArr = dayObj.prices;
+                }
+            }
+        }
+        if (pricesArr && pricesArr.length > 0) {
+            currentPrices = pricesArr;
+            renderPriceChart(pricesArr);
         } else {
             currentPrices = [];
             if (priceChart) priceChart.destroy();

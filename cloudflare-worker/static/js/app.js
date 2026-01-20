@@ -2,6 +2,9 @@
 
 
 
+// Automaattinen API_BASE-määritys: root-osoite AP-tilassa, muuten window.location.origin
+const API_BASE = window.location.origin.includes('192.168.4.1') ? '' : window.location.origin;
+
 let priceChart = null;
 let historyChart = null;
 let latestTelemetry = null;
