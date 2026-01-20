@@ -41,6 +41,74 @@ function savePreferences() {
         selectedDate: selectedDate.toISOString(),
         currentTab: currentTab
     }));
+    // Data source preference is saved separately
+}
+
+// Data source helpers
+function getPreferredDataSource() {
+    return localStorage.getItem('nipo_data_source') || 'cloudflare';
+}
+
+// Helper: fetch telemetry with fallback logic
+async function fetchTelemetryWithFallback() {
+    const primary = getPreferredDataSource();
+    const secondary = primary === 'cloudflare' ? 'esp32' : 'cloudflare';
+    let data = null;
+    try {
+        data = await fetchTelemetry(primary);
+        if (data) return data;
+    } catch (e) {}
+    try {
+        data = await fetchTelemetry(secondary);
+        if (data) return data;
+    } catch (e) {}
+    return null;
+}
+
+// Helper: fetch prices with fallback logic (dateStr optional)
+async function fetchPricesWithFallback(dateStr = null) {
+    const primary = getPreferredDataSource();
+    const secondary = primary === 'cloudflare' ? 'esp32' : 'cloudflare';
+    let data = null;
+    try {
+        data = await fetchPrices(primary, dateStr);
+        if (data) return data;
+    } catch (e) {}
+    try {
+        data = await fetchPrices(secondary, dateStr);
+        if (data) return data;
+    } catch (e) {}
+    return null;
+}
+
+// Actual fetchers for each source (dateStr optional)
+async function fetchTelemetry(source) {
+    if (source === 'cloudflare') {
+        const url = 'https://telemetri-api.juhku1.workers.dev/api/telemetry';
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('Cloudflare fetch failed');
+        return await resp.json();
+    } else {
+        const resp = await fetch(`${API_BASE}/telemetry?limit=10`);
+        if (!resp.ok) throw new Error('ESP32 fetch failed');
+        return await resp.json();
+    }
+}
+
+async function fetchPrices(source, dateStr = null) {
+    if (source === 'cloudflare') {
+        let url = 'https://telemetri-api.juhku1.workers.dev/api/prices';
+        if (dateStr) url += `?date=${dateStr}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('Cloudflare fetch failed');
+        return await resp.json();
+    } else {
+        let url = `${API_BASE}/prices`;
+        if (dateStr) url += `?date=${dateStr}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('ESP32 fetch failed');
+        return await resp.json();
+    }
 }
 
 // Initialize tabs
@@ -231,25 +299,18 @@ function updatePriceDateDisplay() {
 // Fetch latest telemetry
 async function fetchLatestTelemetry() {
     try {
-        console.log('[TELEMETRY] Fetching from API...');
-        const response = await fetch(`${API_BASE}/telemetry?limit=10`);
-        const data = await response.json();
-        console.log('[TELEMETRY] Received:', data);
-        
-        if (data.entries && data.entries.length > 0) {
+        // Use fallback logic for preferred data source
+        const data = await fetchTelemetryWithFallback();
+        if (data && data.entries && data.entries.length > 0) {
             // Merge latest values from different entry types
             latestTelemetry = {};
-            
             for (const entry of data.entries) {
-                // Copy all non-null values from this entry
                 for (const key of Object.keys(entry)) {
                     if (entry[key] != null && latestTelemetry[key] == null) {
                         latestTelemetry[key] = entry[key];
                     }
                 }
             }
-            
-            console.log('[TELEMETRY] Merged latest values:', latestTelemetry);
             updateTelemetryDisplay();
             updateConnectionStatus();
         } else {
@@ -498,22 +559,17 @@ function updateConnectionStatus() {
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
-        // Use local date to avoid timezone issues (UTC conversion would shift date at midnight)
+        // Use fallback logic for preferred data source
         const year = priceDate.getFullYear();
         const month = String(priceDate.getMonth() + 1).padStart(2, '0');
         const day = String(priceDate.getDate()).padStart(2, '0');
         const dateStr = `${year}-${month}-${day}`;
-        const response = await fetch(`${API_BASE}/prices?date=${dateStr}`);
-        const data = await response.json();
-        
-        // Update date display
+        const data = await fetchPricesWithFallback(dateStr);
         updatePriceDateDisplay();
-        
-        if (data.prices && data.prices.length > 0) {
+        if (data && data.prices && data.prices.length > 0) {
             currentPrices = data.prices;
             renderPriceChart(data.prices);
         } else {
-            // No data for this date
             currentPrices = [];
             if (priceChart) priceChart.destroy();
             const canvas = document.getElementById('price-chart');
@@ -1361,7 +1417,19 @@ async function loadSettings() {
         
         container.innerHTML = `
             <h2>⚙️ ESP32 Asetukset</h2>
-            
+
+            <div class="settings-group">
+                <h3>📡 Datan lähde</h3>
+                <div class="setting-item">
+                    <label style="font-weight:600;">Kumpi on ensisijainen esitettävän datan lähde?</label>
+                    <div id="data-source-radio-group">
+                        <label><input type="radio" name="data_source" value="cloudflare" checked> Cloudflare D1 (suositeltu, jos saatavilla)</label><br>
+                        <label><input type="radio" name="data_source" value="esp32"> ESP32 sisäinen data (offline/paikallinen)</label>
+                    </div>
+                    <span class="setting-hint">Käytetäänkö ensisijaisesti pilvidataa vai paikallista dataa. Jos ensisijainen ei ole saatavilla, yritetään toista automaattisesti.</span>
+                </div>
+            </div>
+
             <div class="settings-group">
                 <h3>🌐 Verkko</h3>
                 <div class="setting-item">
