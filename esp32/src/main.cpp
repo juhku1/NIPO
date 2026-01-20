@@ -1481,17 +1481,10 @@ void setupWebServer() {
     // Step 3: Optimize and update device timer only (no cloud upload)
     server.on("/api/job/optimize", HTTP_POST, [](AsyncWebServerRequest *request) {
         Serial.println("\n🔧 [JOB-STEP] Optimize requested via API");
-        
-        // Run optimization function
         optimizePeriods();
-        
-        // Update device timer
         updateDeviceTimer();
-        
-        // Return result
         if (!optimizedPeriods.empty()) {
             Serial.printf("✅ Optimized %d periods and updated device\n", static_cast<int>(optimizedPeriods.size()));
-            
             char msg[128];
             snprintf(msg, sizeof(msg), "{\"success\":true,\"periods\":%d}", static_cast<int>(optimizedPeriods.size()));
             request->send(200, "application/json", msg);
@@ -1499,6 +1492,39 @@ void setupWebServer() {
             Serial.println("❌ Optimization failed");
             request->send(500, "application/json", "{\"success\":false,\"message\":\"Optimization failed\"}");
         }
+    });
+
+    // New endpoint: Return last optimized periods (no new optimization)
+    server.on("/api/schedules", HTTP_GET, [](AsyncWebServerRequest *request) {
+        String date = "";
+        if (request->hasParam("date")) {
+            date = request->getParam("date")->value();
+        }
+        JsonDocument doc;
+        JsonArray periods = doc["periods"].to<JsonArray>();
+        // Convert optimizedPeriods to schedule format
+        for (const auto& period : optimizedPeriods) {
+            struct tm startTm, endTm;
+            localtime_r(&period.start, &startTm);
+            localtime_r(&period.end, &endTm);
+            char startDate[11], endDate[11];
+            strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTm);
+            strftime(endDate, sizeof(endDate), "%Y-%m-%d", &endTm);
+            // Only include periods matching requested date
+            if (date.length() == 0 || String(startDate) == date || String(endDate) == date) {
+                JsonObject sched = periods.add<JsonObject>();
+                sched["start"] = period.start;
+                sched["end"] = period.end;
+                sched["date"] = startDate;
+                float duration_hours = (period.end - period.start) / 3600.0;
+                sched["duration_hours"] = duration_hours;
+                sched["avg_price"] = period.avg_price;
+            }
+        }
+        doc["count"] = periods.size();
+        String payload;
+        serializeJson(doc, payload);
+        request->send(200, "application/json", payload);
     });
     
     // Step 4: Upload to cloud only (prices + schedules)
