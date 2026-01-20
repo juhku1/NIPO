@@ -1047,13 +1047,63 @@ void loadConfig() {
     preferences.begin("vilp", false);
     
     // Load with defaults
-    strcpy(config.wifi_ssid, preferences.getString("wifi_ssid", "").c_str());
-    strcpy(config.wifi_password, preferences.getString("wifi_pass", "").c_str());
-    strcpy(config.device_ip, preferences.getString("device_ip", "").c_str());
-    strcpy(config.device_username, preferences.getString("device_user", "admin").c_str());
-    strcpy(config.device_password, preferences.getString("device_pass", "").c_str());
-    // Force correct Cloudflare URL with /api prefix
-    strcpy(config.cloudflare_telemetry_url, "https://telemetri-api.juhku1.workers.dev/api");
+
+#ifdef LOCAL_WIFI_SSID
+    if (strlen(LOCAL_WIFI_SSID) > 0) {
+        strcpy(config.wifi_ssid, LOCAL_WIFI_SSID);
+    } else
+#endif
+    {
+        strcpy(config.wifi_ssid, preferences.getString("wifi_ssid", "").c_str());
+    }
+
+#ifdef LOCAL_WIFI_PASSWORD
+    if (strlen(LOCAL_WIFI_PASSWORD) > 0) {
+        strcpy(config.wifi_password, LOCAL_WIFI_PASSWORD);
+    } else
+#endif
+    {
+        strcpy(config.wifi_password, preferences.getString("wifi_pass", "").c_str());
+    }
+
+#ifdef LOCAL_DEVICE_IP
+    if (strlen(LOCAL_DEVICE_IP) > 0) {
+        strcpy(config.device_ip, LOCAL_DEVICE_IP);
+    } else
+#endif
+    {
+        strcpy(config.device_ip, preferences.getString("device_ip", "").c_str());
+    }
+
+#ifdef LOCAL_DEVICE_USERNAME
+    if (strlen(LOCAL_DEVICE_USERNAME) > 0) {
+        strcpy(config.device_username, LOCAL_DEVICE_USERNAME);
+    } else
+#endif
+    {
+        strcpy(config.device_username, preferences.getString("device_user", "admin").c_str());
+    }
+
+#ifdef LOCAL_DEVICE_PASSWORD
+    if (strlen(LOCAL_DEVICE_PASSWORD) > 0) {
+        strcpy(config.device_password, LOCAL_DEVICE_PASSWORD);
+    } else
+#endif
+    {
+        strcpy(config.device_password, preferences.getString("device_pass", "").c_str());
+    }
+
+    #ifdef LOCAL_CLOUDFLARE_URL
+    if (strlen(LOCAL_CLOUDFLARE_URL) > 0) {
+        strcpy(config.cloudflare_telemetry_url, LOCAL_CLOUDFLARE_URL);
+    } else
+    #endif
+    {
+        // Lue Preferencesista, jos ei makrossa
+        String cfUrl = preferences.getString("cf_url", "https://telemetri-api.juhku1.workers.dev/api");
+        strncpy(config.cloudflare_telemetry_url, cfUrl.c_str(), sizeof(config.cloudflare_telemetry_url));
+        config.cloudflare_telemetry_url[sizeof(config.cloudflare_telemetry_url)-1] = '\0';
+    }
     config.cloudflare_enabled = true;
     
     config.reduction_hours = preferences.getFloat("reduction_h", 6.0);
@@ -1096,13 +1146,32 @@ void loadConfig() {
 
 void saveConfig() {
     preferences.begin("vilp", false);
-    
-    preferences.putString("wifi_ssid", config.wifi_ssid);
-    preferences.putString("wifi_pass", config.wifi_password);
-    preferences.putString("device_ip", config.device_ip);
-    preferences.putString("device_user", config.device_username);
-    preferences.putString("device_pass", config.device_password);
-    preferences.putString("cf_url", config.cloudflare_telemetry_url);
+
+#ifdef LOCAL_WIFI_SSID
+    if (strlen(LOCAL_WIFI_SSID) == 0)
+#endif
+        preferences.putString("wifi_ssid", config.wifi_ssid);
+#ifdef LOCAL_WIFI_PASSWORD
+    if (strlen(LOCAL_WIFI_PASSWORD) == 0)
+#endif
+        preferences.putString("wifi_pass", config.wifi_password);
+#ifdef LOCAL_DEVICE_IP
+    if (strlen(LOCAL_DEVICE_IP) == 0)
+#endif
+        preferences.putString("device_ip", config.device_ip);
+#ifdef LOCAL_DEVICE_USERNAME
+    if (strlen(LOCAL_DEVICE_USERNAME) == 0)
+#endif
+        preferences.putString("device_user", config.device_username);
+#ifdef LOCAL_DEVICE_PASSWORD
+    if (strlen(LOCAL_DEVICE_PASSWORD) == 0)
+#endif
+        preferences.putString("device_pass", config.device_password);
+#ifdef LOCAL_CLOUDFLARE_URL
+    if (strlen(LOCAL_CLOUDFLARE_URL) == 0)
+#endif
+        preferences.putString("cf_url", config.cloudflare_telemetry_url);
+
     preferences.putBool("cf_enabled", config.cloudflare_enabled);
     preferences.putFloat("reduction_h", config.reduction_hours);
     preferences.putInt("max_periods", config.max_periods);
@@ -1112,9 +1181,9 @@ void saveConfig() {
     preferences.putInt("sched_min", config.schedule_minute);
     preferences.putInt("led_bright", config.led_brightness);
     // Telemetry settings are hardcoded, no need to save
-    
+
     preferences.end();
-    
+
     Serial.println("✓ Configuration saved");
 }
 

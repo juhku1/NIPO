@@ -1,1 +1,17 @@
+# Ignore local secrets file
+local_secrets.env
 .pio
+
+#define LOCAL_WIFI_SSID        "esim_SSID"
+#define LOCAL_WIFI_PASSWORD    "esim_salasanasi"
+#define LOCAL_DEVICE_IP        "192.168.1.100"
+#define LOCAL_DEVICE_USERNAME  "admin"
+#define LOCAL_DEVICE_PASSWORD  "salasana"
+#define LOCAL_CLOUDFLARE_URL   "https://oma-worker-url"
+#define LOCAL_CF_WORKER_URL    "https://oma-worker-url"
+#define LOCAL_CF_D1_URL        "https://oma-d1-url"
+
+# Täydennä nämä tiedot local_secrets.h-tiedostoon (arvot eivät tallennu gitin historiaan)
+# Esimerkki tarvittavista muuttujista:
+# Kirjoita nämä local_secrets.h-tiedostoon näin:
+#

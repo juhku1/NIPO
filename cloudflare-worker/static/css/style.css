@@ -19,6 +19,11 @@ body {
     padding-left: 10px;
     padding-right: 10px;
 }
+.container {
+    width: 90vw;
+    max-width: 90vw;
+    margin: 0 auto;
+}
 
 /* Header Grid */
 .header-grid {
@@ -296,6 +301,17 @@ h1 {
     display: flex;
     align-items: center;
     justify-content: center;
+    .chart-container,
+    #history-chart-container,
+    #price-chart-container {
+        flex: 1;
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0;
+        width: 90vw;
+        max-width: 90vw;
+        margin: 0 auto;
+    }
     padding: 20px;
     overflow-y: auto;
 }
@@ -305,6 +321,17 @@ h1 {
     border: 1px solid rgba(0, 217, 255, 0.3);
     border-radius: 16px;
     padding: 30px;
+    .section {
+        padding: 5px;
+        margin-bottom: 0;
+        border-radius: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        width: 90vw;
+        max-width: 90vw;
+        margin: 0 auto;
+    }
     max-width: 500px;
     width: 100%;
     max-height: calc(100vh - 40px);
