@@ -63,19 +63,5 @@ shutil.copytree(os.path.join(WEBUI_DIR), os.path.join(CLOUDFLARE_DIR, "static"))
 
 print("[6/6] Deploying Cloudflare Worker...")
 run([wrangler_path, "deploy"], cwd=CLOUDFLARE_DIR)
-if os.path.exists(STATIC_DIR):
-    shutil.rmtree(STATIC_DIR)
-os.makedirs(STATIC_DIR, exist_ok=True)
-for item in os.listdir(WEBUI_DIR):
-    s = os.path.join(WEBUI_DIR, item)
-    d = os.path.join(STATIC_DIR, item)
-    if os.path.isdir(s):
-        shutil.copytree(s, d)
-    else:
-        shutil.copy2(s, d)
-
-# 3. Deploy Cloudflare Worker
-print("[3/3] Deploying Cloudflare Worker...")
-run(["wrangler", "publish"], cwd=CLOUDFLARE_DIR)
 
 print("\n✓ Deployment complete. Web UI is now identical on ESP32 and Cloudflare.")
