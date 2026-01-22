@@ -267,7 +267,7 @@ updateClock();
 // Change price chart date
 function changePriceDate(days) {
     priceDate.setDate(priceDate.getDate() + days);
-    fetchPrices();
+    fetchAndDisplayPrices();
     fetchSchedules();
 }
 
@@ -556,7 +556,7 @@ function updateConnectionStatus() {
 }
 
 // Fetch and display prices with schedules overlaid
-async function fetchPrices() {
+async function fetchAndDisplayPrices() {
     try {
         // Use fallback logic for preferred data source
         const year = priceDate.getFullYear();
@@ -1256,7 +1256,7 @@ async function initDashboard() {
     await fetchLatestTelemetry();
     console.log('[INIT] Latest telemetry fetched');
     
-    await fetchPrices();
+    await fetchAndDisplayPrices();
     console.log('[INIT] Prices fetched');
     
     await fetchSchedules();
@@ -1314,7 +1314,7 @@ async function initDashboard() {
     
     // Auto-refresh prices and schedules every 5 minutes (they update once daily)
     setInterval(() => {
-        fetchPrices();
+        fetchAndDisplayPrices();
         fetchSchedules();
     }, 300000);
     
