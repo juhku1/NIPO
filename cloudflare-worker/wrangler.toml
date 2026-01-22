@@ -1,6 +1,7 @@
-name = "telemetri-api"
-main = "worker.js"
-compatibility_date = "2026-01-15"
+name = "nipo"
+
+# Pages configuration for static site deployment
+pages_build_output_dir = "static"
 
 [[d1_databases]]
 binding = "DB"

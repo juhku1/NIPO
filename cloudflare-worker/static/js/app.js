@@ -1,9 +1,5 @@
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
-
-
-
-// Automaattinen API_BASE-määritys: root-osoite AP-tilassa, muuten window.location.origin
-const API_BASE = window.location.origin.includes('192.168.4.1') ? '' : window.location.origin;
+// API_BASE määritelty config.js-tiedostossa
 
 let priceChart = null;
 let historyChart = null;
@@ -1436,161 +1432,187 @@ async function loadSettings() {
         
         container.innerHTML = `
             <h2>⚙️ ESP32 Asetukset</h2>
-
-            <div class="settings-group">
-                <h3>📡 Datan lähde</h3>
-                <div class="setting-item">
-                    <label style="font-weight:600;">Kumpi on ensisijainen esitettävän datan lähde?</label>
-                    <div id="data-source-radio-group">
-                        <label><input type="radio" name="data_source" value="cloudflare" checked> Cloudflare D1 (suositeltu, jos saatavilla)</label><br>
-                        <label><input type="radio" name="data_source" value="esp32"> ESP32 sisäinen data (offline/paikallinen)</label>
+            
+            <div class="settings-accordion">
+                <!-- Accordion 1: VERKKOASETUKSET -->
+                <div class="accordion-item active">
+                    <div class="accordion-header" onclick="toggleAccordion(this)">
+                        <span class="accordion-title">1. VERKKOASETUKSET</span>
+                        <span class="accordion-icon">▼</span>
                     </div>
-                    <span class="setting-hint">Käytetäänkö ensisijaisesti pilvidataa vai paikallista dataa. Jos ensisijainen ei ole saatavilla, yritetään toista automaattisesti.</span>
-                </div>
-            </div>
-
-            <div class="settings-group">
-                <h3>🌐 Verkko</h3>
-                <div class="setting-item">
-                    <label>WiFi SSID:</label>
-                    <input type="text" id="wifi_ssid" value="${config.wifi_ssid || ''}" placeholder="WiFi-verkon nimi">
-                </div>
-                <div class="setting-item">
-                    <label>WiFi salasana:</label>
-                    <input type="password" id="wifi_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
-                </div>
-                <div class="setting-item">
-                    <label>WiFi tila:</label>
-                    <span class="status-value">${config.wifi_connected ? '✅ Yhdistetty' : '❌ Ei yhteyttä'}</span>
-                </div>
-            </div>
-            
-            <div class="settings-group">
-                <h3>🌡️ Lämpöpumppu</h3>
-                <div class="setting-item">
-                    <label>Laitteen IP:</label>
-                    <input type="text" id="device_ip" value="${config.device_ip || ''}" placeholder="192.168.x.x">
-                </div>
-                <div class="setting-item">
-                    <label>Käyttäjänimi:</label>
-                    <input type="text" id="device_username" value="${config.device_username || 'admin'}" placeholder="admin">
-                </div>
-                <div class="setting-item">
-                    <label>Salasana:</label>
-                    <input type="password" id="device_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
-                </div>
-            </div>
-            
-            <div class="settings-group">
-                <h3>🔧 Optimointi</h3>
-                <div class="setting-item">
-                    <label>Alennustunnit/vrk:</label>
-                    <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
-                    <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
-                </div>
-                <div class="setting-item">
-                    <label>Max jaksoja/vrk:</label>
-                    <input type="number" id="max_periods" value="${config.max_periods || 4}" min="1" max="10">
-                    <span class="setting-hint">Kuinka moneen jaksoon vähennetään</span>
-                </div>
-                <div class="setting-item">
-                    <label>Max jakson pituus (h):</label>
-                    <input type="number" id="max_period_hours" value="${config.max_period_hours || 6}" min="0.5" max="12" step="0.5">
-                    <span class="setting-hint">Pisimmän jakson maksimipituus</span>
-                </div>
-                <div class="setting-item">
-                    <label>Min väli jaksojen välillä (h):</label>
-                    <input type="number" id="min_gap_hours" value="${config.min_gap_hours || 0}" min="0" max="12" step="0.5">
-                    <span class="setting-hint">Vähimmäisväli peräkkäisten jaksojen välillä</span>
-                </div>
-                <div class="setting-item">
-                    <label>Optimointi kellonaika:</label>
-                    <input type="time" id="schedule_time" value="${String(config.schedule_hour || 15).padStart(2, '0')}:${String(config.schedule_minute || 0).padStart(2, '0')}">
-                    <span class="setting-hint">Milloin optimointi ajetaan päivittäin</span>
-                </div>
-            </div>
-            
-            <div class="settings-group">
-                <h3>💡 LED</h3>
-                <div class="setting-item">
-                    <label>Kirkkaus (0-100):</label>
-                    <input type="range" id="led_brightness" value="${config.led_brightness || 20}" min="0" max="100">
-                    <output id="led_brightness_value">${config.led_brightness || 20}</output>
-                </div>
-            </div>
-            
-            <div class="settings-group">
-                <h3>☁️ Cloudflare</h3>
-                <div class="setting-item">
-                    <label>
-                        <input type="checkbox" id="cloudflare_enabled" ${config.cloudflare_enabled ? 'checked' : ''}>
-                        Lähetä data Cloudflareen
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <label>API URL:</label>
-                    <input type="text" id="cloudflare_url" value="${config.cloudflare_url || ''}" placeholder="https://...">
-                </div>
-            </div>
-            
-            <div class="settings-group">
-                <h3>📊 Järjestelmätiedot</h3>
-                <div class="setting-item">
-                    <label>Vapaa muisti:</label>
-                    <span class="status-value">${Math.round(config.heap_free / 1024)} KB</span>
-                </div>
-                <div class="setting-item">
-                    <label>Toiminta-aika:</label>
-                    <span class="status-value">${Math.floor(config.uptime_seconds / 3600)}h ${Math.floor((config.uptime_seconds % 3600) / 60)}min</span>
-                </div>
-            </div>
-            
-            <div class="job-steps-container">
-                <h3>🔄 Työnkulku</h3>
-                <div class="job-steps">
-                    <div class="job-step" id="step-settings">
-                        <div class="step-indicator" data-status="pending">1</div>
-                        <div class="step-info">
-                            <div class="step-title">Tallenna asetukset</div>
-                            <div class="step-status">Odottaa</div>
+                    <div class="accordion-content">
+                        <div class="accordion-subsection">
+                            <h4>🌐 Kotiverkko</h4>
+                            <div class="setting-item">
+                                <label>WiFi SSID:</label>
+                                <input type="text" id="wifi_ssid" value="${config.wifi_ssid || ''}" placeholder="WiFi-verkon nimi">
+                            </div>
+                            <div class="setting-item">
+                                <label>WiFi salasana:</label>
+                                <input type="password" id="wifi_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                            </div>
+                            <div class="setting-item">
+                                <label>WiFi tila:</label>
+                                <span class="status-value">${config.wifi_connected ? '✅ Yhdistetty' : '❌ Ei yhteyttä'}</span>
+                            </div>
                         </div>
-                    </div>
-                    <div class="job-step" id="step-prices">
-                        <div class="step-indicator" data-status="pending">2</div>
-                        <div class="step-info">
-                            <div class="step-title">Lataa hinnat</div>
-                            <div class="step-status">Odottaa</div>
-                        </div>
-                    </div>
-                    <div class="job-step" id="step-optimize">
-                        <div class="step-indicator" data-status="pending">3</div>
-                        <div class="step-info">
-                            <div class="step-title">Optimoi lämmitys</div>
-                            <div class="step-status">Odottaa</div>
-                        </div>
-                    </div>
-                    <div class="job-step" id="step-upload">
-                        <div class="step-indicator" data-status="pending">4</div>
-                        <div class="step-info">
-                            <div class="step-title">Tallenna pilveen</div>
-                            <div class="step-status">Odottaa</div>
+                        
+                        <div class="accordion-subsection">
+                            <h4>🌡️ Lämpöpumppu</h4>
+                            <div class="setting-item">
+                                <label>Laitteen IP:</label>
+                                <input type="text" id="device_ip" value="${config.device_ip || ''}" placeholder="192.168.x.x">
+                            </div>
+                            <div class="setting-item">
+                                <label>Käyttäjänimi:</label>
+                                <input type="text" id="device_username" value="${config.device_username || 'admin'}" placeholder="admin">
+                            </div>
+                            <div class="setting-item">
+                                <label>Salasana:</label>
+                                <input type="password" id="device_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
-            
-            <div class="settings-actions">
-                <button class="job-btn save-settings-btn" onclick="saveSettingsOnly()">💾 Tallenna asetukset</button>
-                <button class="job-btn fetch-prices-btn" onclick="fetchPricesOnly()">📊 Lataa uudet hinnat</button>
-                <button class="job-btn optimize-btn" onclick="optimizeOnly()">🔧 Optimoi lämmitys</button>
-                <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
-                <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
-            </div>
-            
-            <div style="margin-top: 30px; padding: 20px; background: rgba(255,255,255,0.05); border-radius: 12px;">
-                <h3 style="margin-bottom: 15px; color: #00d9ff;">⏰ Nykyiset ajastimet lämpöpumpussa</h3>
-                <button class="job-btn" onclick="loadDeviceTimer()" style="margin-bottom: 15px; background: linear-gradient(135deg, #667eea, #764ba2);">🔍 Hae laitteen ajastimet</button>
-                <div id="device-timer-display" style="color: #a0aec0; font-size: 0.9em;">Paina nappia hakeaksesi ajastimet...</div>
+                
+                <!-- Accordion 2: OPTIMOINTIASETUKSET JA TALLENNUS -->
+                <div class="accordion-item">
+                    <div class="accordion-header" onclick="toggleAccordion(this)">
+                        <span class="accordion-title">2. OPTIMOINTIASETUKSET JA TALLENNUS</span>
+                        <span class="accordion-icon">▼</span>
+                    </div>
+                    <div class="accordion-content">
+                        <div class="accordion-subsection">
+                            <h4>🔧 Optimointi</h4>
+                            <div class="setting-item">
+                                <label>Alennustunnit/vrk:</label>
+                                <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
+                                <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
+                            </div>
+                            <div class="setting-item">
+                                <label>Max jaksoja/vrk:</label>
+                                <input type="number" id="max_periods" value="${config.max_periods || 4}" min="1" max="10">
+                                <span class="setting-hint">Kuinka moneen jaksoon vähennetään</span>
+                            </div>
+                            <div class="setting-item">
+                                <label>Max jakson pituus (h):</label>
+                                <input type="number" id="max_period_hours" value="${config.max_period_hours || 6}" min="0.5" max="12" step="0.5">
+                                <span class="setting-hint">Pisimmän jakson maksimipituus</span>
+                            </div>
+                            <div class="setting-item">
+                                <label>Min väli jaksojen välillä (h):</label>
+                                <input type="number" id="min_gap_hours" value="${config.min_gap_hours || 0}" min="0" max="12" step="0.5">
+                                <span class="setting-hint">Vähimmäisväli peräkkäisten jaksojen välillä</span>
+                            </div>
+                            <div class="setting-item">
+                                <label>Optimointi kellonaika:</label>
+                                <input type="time" id="schedule_time" value="${String(config.schedule_hour || 15).padStart(2, '0')}:${String(config.schedule_minute || 0).padStart(2, '0')}">
+                                <span class="setting-hint">Milloin optimointi ajetaan päivittäin</span>
+                            </div>
+                        </div>
+                        
+                        <div class="accordion-subsection">
+                            <h4>🔄 Työnkulku</h4>
+                            <div class="job-steps">
+                                <div class="job-step" id="step-settings">
+                                    <div class="step-indicator" data-status="pending">1</div>
+                                    <div class="step-info">
+                                        <div class="step-title">Tallenna asetukset</div>
+                                        <div class="step-status">Odottaa</div>
+                                    </div>
+                                </div>
+                                <div class="job-step" id="step-prices">
+                                    <div class="step-indicator" data-status="pending">2</div>
+                                    <div class="step-info">
+                                        <div class="step-title">Lataa hinnat</div>
+                                        <div class="step-status">Odottaa</div>
+                                    </div>
+                                </div>
+                                <div class="job-step" id="step-optimize">
+                                    <div class="step-indicator" data-status="pending">3</div>
+                                    <div class="step-info">
+                                        <div class="step-title">Optimoi lämmitys</div>
+                                        <div class="step-status">Odottaa</div>
+                                    </div>
+                                </div>
+                                <div class="job-step" id="step-upload">
+                                    <div class="step-indicator" data-status="pending">4</div>
+                                    <div class="step-info">
+                                        <div class="step-title">Tallenna pilveen</div>
+                                        <div class="step-status">Odottaa</div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="settings-actions">
+                                <button class="job-btn save-settings-btn" onclick="saveSettingsOnly()">💾 Tallenna asetukset</button>
+                                <button class="job-btn fetch-prices-btn" onclick="fetchPricesOnly()">📊 Lataa uudet hinnat</button>
+                                <button class="job-btn optimize-btn" onclick="optimizeOnly()">🔧 Optimoi lämmitys</button>
+                                <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
+                                <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Accordion 3: TARKISTA NYKYISET -->
+                <div class="accordion-item">
+                    <div class="accordion-header" onclick="toggleAccordion(this)">
+                        <span class="accordion-title">3. TARKISTA NYKYISET</span>
+                        <span class="accordion-icon">▼</span>
+                    </div>
+                    <div class="accordion-content">
+                        <div class="accordion-subsection">
+                            <h4>⏰ Nykyiset ajastimet lämpöpumpussa</h4>
+                            <button class="job-btn" onclick="loadDeviceTimer()" style="margin-bottom: 15px; width: 100%; background: linear-gradient(135deg, #667eea, #764ba2);">🔍 Hae laitteen ajastimet</button>
+                            <div id="device-timer-display" style="color: #a0aec0; font-size: 0.9em;">Paina nappia hakeaksesi ajastimet...</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Accordion 4: LAITTEEN TIEDOT -->
+                <div class="accordion-item">
+                    <div class="accordion-header" onclick="toggleAccordion(this)">
+                        <span class="accordion-title">4. LAITTEEN TIEDOT</span>
+                        <span class="accordion-icon">▼</span>
+                    </div>
+                    <div class="accordion-content">
+                        <div class="accordion-subsection">
+                            <h4>💡 LED</h4>
+                            <div class="setting-item">
+                                <label>Kirkkaus (0-100):</label>
+                                <input type="range" id="led_brightness" value="${config.led_brightness || 20}" min="0" max="100">
+                                <output id="led_brightness_value">${config.led_brightness || 20}</output>
+                            </div>
+                        </div>
+                        
+                        <div class="accordion-subsection">
+                            <h4>☁️ Cloudflare</h4>
+                            <div class="setting-item">
+                                <label>
+                                    <input type="checkbox" id="cloudflare_enabled" ${config.cloudflare_enabled ? 'checked' : ''}>
+                                    Lähetä data Cloudflareen
+                                </label>
+                            </div>
+                            <div class="setting-item">
+                                <label>API URL:</label>
+                                <input type="text" id="cloudflare_url" value="${config.cloudflare_url || ''}" placeholder="https://...">
+                            </div>
+                        </div>
+                        
+                        <div class="accordion-subsection">
+                            <h4>📊 Järjestelmätiedot</h4>
+                            <div class="setting-item">
+                                <label>Vapaa muisti:</label>
+                                <span class="status-value">${Math.round(config.heap_free / 1024)} KB</span>
+                            </div>
+                            <div class="setting-item">
+                                <label>Toiminta-aika:</label>
+                                <span class="status-value">${Math.floor(config.uptime_seconds / 3600)}h ${Math.floor((config.uptime_seconds % 3600) / 60)}min</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         `;
         
@@ -1885,6 +1907,22 @@ async function loadDeviceTimer() {
         console.error('[TIMER] Load failed:', error);
         displayEl.innerHTML = `<p style="color: #ef4444;">❌ Virhe: ${error.message}</p>`;
     }
+}
+
+// Accordion toggle function
+function toggleAccordion(header) {
+    const accordionItem = header.parentElement;
+    const allItems = document.querySelectorAll('.accordion-item');
+    
+    // Close all other accordions
+    allItems.forEach(item => {
+        if (item !== accordionItem) {
+            item.classList.remove('active');
+        }
+    });
+    
+    // Toggle clicked accordion
+    accordionItem.classList.toggle('active');
 }
 
 // Start when DOM is ready

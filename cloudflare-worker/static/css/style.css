@@ -301,17 +301,6 @@ h1 {
     display: flex;
     align-items: center;
     justify-content: center;
-    .chart-container,
-    #history-chart-container,
-    #price-chart-container {
-        flex: 1;
-        height: auto !important;
-        max-height: none !important;
-        min-height: 0;
-        width: 90vw;
-        max-width: 90vw;
-        margin: 0 auto;
-    }
     padding: 20px;
     overflow-y: auto;
 }
@@ -321,17 +310,6 @@ h1 {
     border: 1px solid rgba(0, 217, 255, 0.3);
     border-radius: 16px;
     padding: 30px;
-    .section {
-        padding: 5px;
-        margin-bottom: 0;
-        border-radius: 0;
-        height: 100vh;
-        display: flex;
-        flex-direction: column;
-        width: 90vw;
-        max-width: 90vw;
-        margin: 0 auto;
-    }
     max-width: 500px;
     width: 100%;
     max-height: calc(100vh - 40px);
@@ -1425,4 +1403,96 @@ h1 {
     .job-steps {
         grid-template-columns: 1fr;
     }
+}
+
+/* Accordion styles for settings */
+.settings-accordion {
+    margin-bottom: 15px;
+}
+
+.accordion-item {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    transition: border-color 0.3s ease;
+}
+
+.accordion-item.active {
+    border-color: rgba(0, 217, 255, 0.3);
+}
+
+.accordion-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 18px 20px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.3s ease;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.accordion-header:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.accordion-title {
+    font-size: 1.2em;
+    font-weight: 600;
+    color: #00d9ff;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.accordion-icon {
+    font-size: 1.3em;
+    transition: transform 0.3s ease;
+    color: #667eea;
+}
+
+.accordion-item.active .accordion-icon {
+    transform: rotate(180deg);
+}
+
+.accordion-content {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.4s ease, padding 0.4s ease;
+    padding: 0 20px;
+}
+
+.accordion-item.active .accordion-content {
+    max-height: 3000px;
+    padding: 20px;
+}
+
+.accordion-subsection {
+    margin-bottom: 25px;
+}
+
+.accordion-subsection h4 {
+    font-size: 1.1em;
+    color: #a0aec0;
+    margin-bottom: 15px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(160, 174, 192, 0.2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.accordion-subsection:last-child {
+    margin-bottom: 0;
+}
+
+/* Job steps within accordion */
+.accordion-content .job-steps {
+    margin: 20px 0;
+}
+
+.accordion-content .settings-actions {
+    margin-top: 20px;
 }

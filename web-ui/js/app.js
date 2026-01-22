@@ -1,9 +1,43 @@
+// Hae viimeisimmän viikon data Cloudflare D1:stä
+async function fetchD1WeekData() {
+    const today = new Date();
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        days.push(d.toISOString().slice(0, 10));
+    }
+    const allPrices = [];
+    const allSchedules = [];
+    for (const date of days) {
+        try {
+            const pricesResp = await fetch(`https://telemetri-api.juhku1.workers.dev/api/prices?date=${date}`);
+            const pricesData = await pricesResp.json();
+            if (Array.isArray(pricesData.prices)) {
+                allPrices.push({ date, prices: pricesData.prices });
+            }
+        } catch (e) { console.warn('Hintojen haku epäonnistui', date, e); }
+        try {
+            const schedResp = await fetch(`https://telemetri-api.juhku1.workers.dev/api/schedules?date=${date}`);
+            const schedData = await schedResp.json();
+            if (Array.isArray(schedData.schedules)) {
+                allSchedules.push({ date, schedules: schedData.schedules });
+            }
+        } catch (e) { console.warn('Aikataulujen haku epäonnistui', date, e); }
+    }
+    console.log('Viikon hinnat:', allPrices);
+    console.log('Viikon optimoinnit:', allSchedules);
+    alert('Viikon data ladattu (katso konsoli)');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const d1Btn = document.getElementById('fetch-d1-week-btn');
+    if (d1Btn) {
+        d1Btn.addEventListener('click', fetchD1WeekData);
+    }
+});
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
-
-
-
-// Automaattinen API_BASE-määritys: root-osoite AP-tilassa, muuten window.location.origin
-const API_BASE = window.location.origin.includes('192.168.4.1') ? '' : window.location.origin;
+// API_BASE määritelty config.js-tiedostossa
 
 let priceChart = null;
 let historyChart = null;
