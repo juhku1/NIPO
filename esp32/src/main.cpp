@@ -71,6 +71,7 @@ struct Config {
     int telemetry_retention_days;
     char cloudflare_telemetry_url[128];
     bool cloudflare_enabled;
+    int optimization_profile;  // 1 = avoid expensive, 2 = use cheap
 };
 
 Config config;
@@ -338,7 +339,8 @@ void setup() {
         30,  // 30-min slots
         0.5, // min period hours (default)
         config.max_period_hours,
-        config.min_gap_hours
+        config.min_gap_hours,
+        (OptimizationProfile)config.optimization_profile
     );
     Serial.println("✓ Optimizer initialized");
     
@@ -853,6 +855,7 @@ void appendTelemetryLog(const char* reason, bool includeStatus, bool includeTemp
     doc["ts"] = timestamp;
     doc["mode"] = (config.telemetry_logging_mode == TELEMETRY_LOG_DETAILED) ? "detailed" : "general";
     doc["reason"] = reason;
+    doc["profile"] = config.optimization_profile;
 
     if (includeStatus && deviceState.statusHasData) {
         JsonObject status = doc["status"].to<JsonObject>();
@@ -1113,6 +1116,7 @@ void loadConfig() {
     config.schedule_hour = preferences.getInt("sched_hour", 15);
     config.schedule_minute = preferences.getInt("sched_min", 0);
     config.led_brightness = preferences.getInt("led_bright", 50);
+    config.optimization_profile = preferences.getInt("opt_profile", 1);  // Default: avoid expensive
     
     // Hardcoded telemetry settings - always send to Cloudflare D1
     config.telemetry_logging_enabled = true;
@@ -1180,6 +1184,7 @@ void saveConfig() {
     preferences.putInt("sched_hour", config.schedule_hour);
     preferences.putInt("sched_min", config.schedule_minute);
     preferences.putInt("led_bright", config.led_brightness);
+    preferences.putInt("opt_profile", config.optimization_profile);
     // Telemetry settings are hardcoded, no need to save
 
     preferences.end();
@@ -1252,6 +1257,7 @@ void setupWebServer() {
         doc["device_username"] = config.device_username;
         
         // Optimization settings
+        doc["optimization_profile"] = config.optimization_profile;
         doc["reduction_hours"] = config.reduction_hours;
         doc["max_periods"] = config.max_periods;
         doc["max_period_hours"] = config.max_period_hours;
@@ -1336,6 +1342,9 @@ void setupWebServer() {
         }
         
         // Update optimization config
+        if (doc["optimization_profile"].is<int>()) {
+            config.optimization_profile = doc["optimization_profile"];
+        }
         if (doc["reduction_hours"].is<float>()) {
             config.reduction_hours = doc["reduction_hours"];
         }
@@ -1347,6 +1356,12 @@ void setupWebServer() {
         }
         if (doc["min_gap_hours"].is<float>()) {
             config.min_gap_hours = doc["min_gap_hours"];
+        }
+        if (doc["schedule_hour"].is<int>()) {
+            config.schedule_hour = doc["schedule_hour"];
+        }
+        if (doc["schedule_minute"].is<int>()) {
+            config.schedule_minute = doc["schedule_minute"];
         }
         
         saveConfig();
@@ -1362,7 +1377,8 @@ void setupWebServer() {
             30,  // 30-min slots
             0.5, // min period hours (default)
             config.max_period_hours,
-            config.min_gap_hours
+            config.min_gap_hours,
+            (OptimizationProfile)config.optimization_profile
         );
         Serial.println("✓ Optimizer reinitialized");
         
