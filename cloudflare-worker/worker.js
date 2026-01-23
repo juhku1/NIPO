@@ -255,20 +255,34 @@ export default {
     // GET /raportti - Raporttisivu
     if (url.pathname === '/raportti' && request.method === 'GET') {
       try {
-        // Hae telemetria ja hinnat D1:stä (viimeiset 3 päivää)
-        const threeDaysAgo = Math.floor(Date.now() / 1000) - (3 * 24 * 60 * 60);
+        // Aikaväli URL-parametrista (default: 24h)
+        const range = url.searchParams.get('range') || '24h';
+        const rangeConfig = {
+          '6h':    { hours: 6,    smoothWindow: 1,  label: '6 tuntia' },
+          '24h':   { hours: 24,   smoothWindow: 2,  label: '24 tuntia' },
+          'week':  { hours: 168,  smoothWindow: 6,  label: 'Viikko' },
+          'month': { hours: 720,  smoothWindow: 12, label: 'Kuukausi' },
+          'year':  { hours: 8760, smoothWindow: 24, label: 'Vuosi' }
+        };
+        const config = rangeConfig[range] || rangeConfig['24h'];
+        const startTimestamp = Math.floor(Date.now() / 1000) - (config.hours * 3600);
         
-        // Yksinkertaistettu: hae kaikki tiedot samalla kyselyllä
+        // Hae telemetria ja hinnat D1:stä
         const telemetrySql = `
           SELECT timestamp, pwr, tep8, tep5 
           FROM telemetry 
           WHERE timestamp >= ? 
           ORDER BY timestamp ASC
         `;
-        const pricesSql = `SELECT timestamp, price FROM prices WHERE timestamp >= datetime('now', '-3 days') ORDER BY timestamp ASC`;
+        const pricesSql = `
+          SELECT timestamp, price 
+          FROM prices 
+          WHERE timestamp >= datetime(?, 'unixepoch') 
+          ORDER BY timestamp ASC
+        `;
 
-        const telemetryRes = await env.DB.prepare(telemetrySql).bind(threeDaysAgo).all();
-        const pricesRes = await env.DB.prepare(pricesSql).all();
+        const telemetryRes = await env.DB.prepare(telemetrySql).bind(startTimestamp).all();
+        const pricesRes = await env.DB.prepare(pricesSql).bind(startTimestamp).all();
 
         // Muodosta aikaleima → arvo -map
         const telemetry = new Map();
@@ -486,61 +500,68 @@ export default {
   <title>Lämpöpumpun raportti</title>
   <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0'></script>
   <script src='https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0'></script>
-  <!-- <script src='https://cdn.plot.ly/plotly-2.27.0.min.js'></script> -->
   <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: #fff;
+    * {
       margin: 0;
-      padding: 20px;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #ffffff;
+      min-height: 100vh;
+      padding: 10px;
     }
     .container {
-      max-width: 1400px;
+      width: 90vw;
+      max-width: 90vw;
       margin: 0 auto;
-      background: rgba(255,255,255,0.95);
-      color: #333;
-      border-radius: 12px;
-      padding: 30px;
-      box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+      padding: 10px;
     }
     h1 {
-      margin-top: 0;
-      color: #667eea;
-      text-align: center;
       font-size: 2em;
+      font-weight: 700;
+      background: linear-gradient(135deg, #00d9ff 0%, #667eea 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-align: center;
+      margin-bottom: 10px;
     }
     h2 {
-      color: #667eea;
-      margin-top: 40px;
-      border-bottom: 2px solid #667eea;
+      color: #00d9ff;
+      margin-top: 30px;
+      margin-bottom: 15px;
+      border-bottom: 2px solid rgba(0, 217, 255, 0.3);
       padding-bottom: 10px;
+      font-size: 1.3em;
+    }
+    .subtitle {
+      text-align: center;
+      font-size: 0.9em;
+      color: #a0aec0;
+      margin-bottom: 20px;
     }
     .stats {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 15px;
-      margin: 30px 0;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin: 20px 0;
     }
     .stat-card {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      padding: 20px;
-      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 10px;
+      padding: 15px;
       text-align: center;
       cursor: pointer;
-      transition: transform 0.2s, box-shadow 0.2s;
+      transition: all 0.3s ease;
     }
-    .stat-card.compact {
-      padding: 10px 15px;
-      min-height: auto;
-    }
-    .stat-card.compact .stat-value {
-      font-size: 1.3em;
-      margin: 5px 0;
-    }
-    .stat-card.compact .stat-label {
-      font-size: 0.75em;
+    .stat-card:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: #00d9ff;
+      transform: translateY(-2px);
     }
     .stat-card.combined {
       text-align: left;
@@ -549,86 +570,90 @@ export default {
     .stat-card.combined .stat-row {
       display: flex;
       justify-content: space-between;
-      margin: 8px 0;
-      padding: 8px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.2);
+      margin: 6px 0;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     }
     .stat-card.combined .stat-row:last-child {
       border-bottom: none;
     }
-    .stat-card:hover {
-      transform: translateY(-5px);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
-    }
     .stat-card.warning {
-      background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+      border-color: #f5576c;
+      background: rgba(245, 87, 108, 0.1);
     }
     .stat-card.success {
-      background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+      border-color: #22c55e;
+      background: rgba(34, 197, 94, 0.1);
     }
     .stat-value {
-      font-size: 1.8em;
+      font-size: 1.5em;
       font-weight: bold;
-      margin: 10px 0;
+      margin: 8px 0;
+      color: #00d9ff;
     }
     .stat-label {
-      font-size: 0.85em;
-      opacity: 0.9;
+      font-size: 0.8em;
+      color: #a0aec0;
     }
     .chart-container {
-      margin: 30px 0;
-      background: white;
-      padding: 20px;
-      border-radius: 8px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      margin: 20px 0;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      padding: 15px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    .chart-container:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: #00d9ff;
+      transform: scale(1.01);
     }
     .problems {
-      background: #fff3cd;
+      background: rgba(255, 193, 7, 0.1);
       border-left: 4px solid #ffc107;
       padding: 15px;
       margin: 20px 0;
-      border-radius: 4px;
+      border-radius: 8px;
     }
     .problems h3 {
       margin-top: 0;
-      color: #856404;
+      color: #ffc107;
+      margin-bottom: 10px;
     }
     .problems ul {
-      margin: 10px 0;
-      color: #856404;
+      margin: 10px 0 0 20px;
+      color: #e0e0e0;
     }
     .success-box {
-      background: #d4edda;
-      border-left: 4px solid #28a745;
+      background: rgba(34, 197, 94, 0.1);
+      border-left: 4px solid #22c55e;
       padding: 15px;
       margin: 20px 0;
-      border-radius: 4px;
-      color: #155724;
+      border-radius: 8px;
+    }
+    .success-box h3 {
+      margin-top: 0;
+      color: #22c55e;
+      margin-bottom: 10px;
+    }
+    .success-box p {
+      color: #e0e0e0;
+      margin: 0;
     }
     canvas {
-      max-height: 400px;
+      max-height: 350px;
     }
     .timestamp {
       text-align: center;
-      color: #888;
-      margin-top: 20px;
-      font-size: 0.9em;
+      color: #a0aec0;
+      margin-top: 30px;
+      font-size: 0.85em;
     }
     .grid-2 {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr;
       gap: 20px;
-    }
-    @media (max-width: 768px) {
-      .grid-2 { grid-template-columns: 1fr; }
-    }
-    .chart-container {
-      cursor: pointer;
-      transition: transform 0.2s;
-    }
-    .chart-container:hover {
-      transform: scale(1.02);
-      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
     }
     .modal {
       display: none;
@@ -638,7 +663,7 @@ export default {
       top: 0;
       width: 100%;
       height: 100%;
-      background-color: rgba(0,0,0,0.9);
+      background-color: rgba(0, 0, 0, 0.95);
       overflow: auto;
     }
     .modal-content {
@@ -647,14 +672,15 @@ export default {
       padding: 20px;
       width: 95%;
       height: 90%;
-      background: white;
-      border-radius: 8px;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 12px;
     }
     .modal-close {
       position: absolute;
       right: 15px;
       top: 10px;
-      color: #667eea;
+      color: #00d9ff;
       font-size: 35px;
       font-weight: bold;
       cursor: pointer;
@@ -663,16 +689,101 @@ export default {
     .modal-close:hover {
       color: #f5576c;
     }
-    .modal canvas, .modal #modalPlot3d {
+    .modal canvas {
       max-height: none !important;
       height: calc(100% - 60px) !important;
+    }
+    @media (max-width: 768px) {
+      body {
+        padding: 5px;
+      }
+      .container {
+        width: 100%;
+        max-width: 100%;
+        padding: 8px;
+      }
+      h1 {
+        font-size: 1.5em;
+      }
+      h2 {
+        font-size: 1.1em;
+        margin-top: 25px;
+      }
+      .stats {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .stat-card.combined {
+        grid-column: span 1;
+      }
+      .stat-value {
+        font-size: 1.3em;
+      }
+      .chart-container {
+        padding: 10px;
+      }
+      canvas {
+        max-height: 250px;
+      }
+      .modal-content {
+        width: 98%;
+        height: 95%;
+        padding: 15px;
+      }
+      .modal-close {
+        font-size: 28px;
+      }
+    }
+    @media (min-width: 768px) {
+      .grid-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+    .time-range-selector {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin: 15px 0;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .time-range-selector::-webkit-scrollbar {
+      display: none;
+    }
+    .range-btn {
+      padding: 8px 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 20px;
+      color: #a0aec0;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      white-space: nowrap;
+      font-size: 0.9em;
+    }
+    .range-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .range-btn.active {
+      background: rgba(0, 217, 255, 0.2);
+      border-color: #00d9ff;
+      color: #00d9ff;
+      font-weight: 600;
     }
   </style>
 </head>
 <body>
   <div class='container'>
     <h1>⚡ Lämpöpumpun optimointiraportti</h1>
-    <div style='text-align:center; color:#667eea; font-size:1.1em; margin-bottom:18px;'>
+    <div class='time-range-selector'>
+      <button class='range-btn ${range === '6h' ? 'active' : ''}' data-range='6h'>6h</button>
+      <button class='range-btn ${range === '24h' ? 'active' : ''}' data-range='24h'>24h</button>
+      <button class='range-btn ${range === 'week' ? 'active' : ''}' data-range='week'>Viikko</button>
+      <button class='range-btn ${range === 'month' ? 'active' : ''}' data-range='month'>Kuukausi</button>
+      <button class='range-btn ${range === 'year' ? 'active' : ''}' data-range='year'>Vuosi</button>
+    </div>
+    <div style='text-align:center; color:#a0aec0; font-size:0.95em; margin-bottom:18px;'>
       ${merged.length > 0 ? `${merged.length} pistettä (${new Date(merged[0].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric'})} – ${new Date(merged[merged.length-1].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric', year: 'numeric'})})` : 'Ei dataa'}
     </div>
     <div class='stats'>
@@ -752,7 +863,34 @@ export default {
   </div>
 
   <script>
+    // Smoothing-funktio
+    function smoothData(data, windowSize) {
+      if (windowSize <= 1) return data;
+      
+      const smoothed = [];
+      const halfWindow = Math.floor(windowSize / 2);
+      
+      for (let i = 0; i < data.length; i++) {
+        const start = Math.max(0, i - halfWindow);
+        const end = Math.min(data.length, i + halfWindow + 1);
+        const window = data.slice(start, end);
+        const avg = window.reduce((sum, val) => sum + val, 0) / window.length;
+        smoothed.push(avg);
+      }
+      
+      return smoothed;
+    }
+
+    // Aikavälivalitsimen toiminnallisuus
+    document.querySelectorAll('.range-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const range = this.dataset.range;
+        window.location.href = '/raportti?range=' + range;
+      });
+    });
+
     // Data
+    const smoothWindow = ${config.smoothWindow};
     const days = ${JSON.stringify(days)};
     const dailyAvgPower = ${JSON.stringify(dailyAvgPower)};
     const dailyAvgPrice = ${JSON.stringify(dailyAvgPrice)};
@@ -775,7 +913,6 @@ export default {
         modalChart = null;
       }
       modalCanvas.style.display = 'none';
-      modalPlot3d.style.display = 'none';
     };
 
     window.onclick = function(event) {
@@ -1050,25 +1187,30 @@ export default {
       openChartModal('Käyttö hintaviidenneksittäin', quintileConfig);
     };
 
-    // Aikasarja
+    // Aikasarja (smoothattu)
+    const rawTimeSeriesPower = ${JSON.stringify(timeSeriesPower)};
+    const rawTimeSeriesPrice = ${JSON.stringify(timeSeriesPrice)};
+    const smoothedPower = smoothData(rawTimeSeriesPower, smoothWindow);
+    const smoothedPrice = smoothData(rawTimeSeriesPrice, smoothWindow);
+
     const timeSeriesConfig = {
       type: 'line',
       data: {
         labels: ${JSON.stringify(timeSeriesLabels)},
         datasets: [{
           label: 'Teho (W)',
-          data: ${JSON.stringify(timeSeriesPower)},
+          data: smoothedPower,
           borderColor: '#667eea',
           backgroundColor: 'rgba(102, 126, 234, 0.1)',
           yAxisID: 'y',
-          tension: 0.1
+          tension: 0.3
         }, {
           label: 'Hinta (c/kWh)',
-          data: ${JSON.stringify(timeSeriesPrice)},
+          data: smoothedPrice,
           borderColor: '#f5576c',
           backgroundColor: 'rgba(245, 87, 108, 0.1)',
           yAxisID: 'y1',
-          tension: 0.1
+          tension: 0.3
         }]
       },
       options: {
