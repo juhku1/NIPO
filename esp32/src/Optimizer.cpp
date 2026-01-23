@@ -6,8 +6,7 @@
 #include <algorithm>
 
 Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes,
-                     float minPeriodHours, float maxPeriodHours, float minGapHours,
-                     OptimizationProfile profile)
+                     float minPeriodHours, float maxPeriodHours, float minGapHours)
     : _totalHours(totalHours)
     , _maxPeriods(maxPeriods)
     , _slotMinutes(slotMinutes)
@@ -16,7 +15,6 @@ Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes,
     , _minPeriodHours(minPeriodHours)
     , _maxPeriodHours(maxPeriodHours)
     , _minGapHours(minGapHours)
-    , _profile(profile)
 {
 }
 
@@ -100,15 +98,6 @@ std::vector<PriceSlot> Optimizer::aggregateToSlots(const std::vector<PriceEntry>
     return slots;
 }
 
-std::vector<PriceSlot> Optimizer::findTargetSlots(const std::vector<PriceSlot>& slots, float totalHours) {
-    // Find target slots based on profile
-    if (_profile == PROFILE_AVOID_EXPENSIVE) {
-        return findMostExpensiveSlots(slots, totalHours);
-    } else {
-        return findCheapestSlots(slots, totalHours);
-    }
-}
-
 std::vector<PriceSlot> Optimizer::findMostExpensiveSlots(const std::vector<PriceSlot>& slots, float totalHours) {
     // Find N most expensive slots
     
@@ -127,32 +116,6 @@ std::vector<PriceSlot> Optimizer::findMostExpensiveSlots(const std::vector<Price
     std::sort(sorted.begin(), sorted.end(),
         [](const PriceSlot& a, const PriceSlot& b) {
             return a.price > b.price;
-        });
-    
-    // Take top N
-    std::vector<PriceSlot> result(sorted.begin(), sorted.begin() + numSlots);
-    
-    return result;
-}
-
-std::vector<PriceSlot> Optimizer::findCheapestSlots(const std::vector<PriceSlot>& slots, float totalHours) {
-    // Find N cheapest slots
-    
-    int numSlots = (int)(totalHours * 60 / _slotMinutes);
-    
-    if (numSlots <= 0) {
-        return {};
-    }
-    
-    if (numSlots >= slots.size()) {
-        return slots;
-    }
-    
-    // Copy slots and sort by price (cheapest first)
-    std::vector<PriceSlot> sorted = slots;
-    std::sort(sorted.begin(), sorted.end(),
-        [](const PriceSlot& a, const PriceSlot& b) {
-            return a.price < b.price;
         });
     
     // Take top N
@@ -265,8 +228,8 @@ std::vector<Period> Optimizer::optimizeDay(const std::vector<PriceEntry>& prices
     
     Serial.printf("[Optimizer] Step 1: Created %d slots\n", slots.size());
     
-    // 2. Find target slots (expensive or cheap based on profile)
-    auto targetSlots = findTargetSlots(slots, _totalHours);
+    // 2. Find most expensive slots
+    auto targetSlots = findMostExpensiveSlots(slots, _totalHours);
     
     if (targetSlots.empty()) {
         Serial.println("[Optimizer] ⚠️  WARNING: No target slots found");
@@ -274,9 +237,8 @@ std::vector<Period> Optimizer::optimizeDay(const std::vector<PriceEntry>& prices
         return {};
     }
     
-    const char* profileName = (_profile == PROFILE_AVOID_EXPENSIVE) ? "expensive" : "cheap";
-    Serial.printf("[Optimizer] Step 2: Found %d %s slots (%.1f hours) [Profile: %d]\n", 
-                  targetSlots.size(), profileName, _totalHours, (int)_profile);
+    Serial.printf("[Optimizer] Step 2: Found %d expensive slots (%.1f hours)\n", 
+                  targetSlots.size(), _totalHours);
     
     // 3. Merge adjacent slots into periods
     auto periods = mergeAdjacentSlots(targetSlots);

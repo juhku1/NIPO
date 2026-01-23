@@ -12,6 +12,93 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
+    // Yhteinen funktio cooldown-datan hakuun
+    async function getCooldownData(limit = 100) {
+      // Hae schedules (optimointijaksot)
+      const schedules = await env.DB.prepare(`
+        SELECT id, date, start, end, duration_hours, avg_price
+        FROM schedules
+        ORDER BY start DESC
+        LIMIT 500
+      `).all();
+      
+      if (!schedules.results || schedules.results.length === 0) {
+        console.log('No schedules found');
+        return [];
+      }
+
+      const cooldownEvents = [];
+
+      // Jokaiselle jaksolle
+      for (const schedule of schedules.results) {
+        const startTime = new Date(schedule.start).getTime() / 1000; // Unix timestamp
+        const endTime = new Date(schedule.end).getTime() / 1000;
+        
+        // Hae telemetria jakson aikana
+        const telemetry = await env.DB.prepare(`
+          SELECT timestamp, pwr, tep8, tep2
+          FROM telemetry
+          WHERE timestamp >= ? AND timestamp <= ?
+          AND pwr IS NOT NULL
+          ORDER BY timestamp ASC
+        `).bind(startTime, endTime).all();
+        
+        if (!telemetry.results || telemetry.results.length < 2) {
+          continue;
+        }
+        
+        // Etsi: 1) Ensimmäinen hetki kun pwr < 20% (kompressori sammuu)
+        const pwrDown = telemetry.results.find(t => t.pwr < 20);
+        if (!pwrDown) continue; // Kompressori ei sammunut
+        
+        // Etsi: 2) SEN JÄLKEEN ensimmäinen hetki kun pwr > 20% (kompressori käynnistyy)
+        const pwrUp = telemetry.results.find(t => t.timestamp > pwrDown.timestamp && t.pwr > 20);
+        if (!pwrUp) continue; // Kompressori ei käynnistynyt jakson aikana
+        
+        // Cooldown kesto = jakson alusta kompressorin käynnistymiseen
+        const cooldownSeconds = pwrUp.timestamp - startTime;
+        const cooldownHours = cooldownSeconds / 3600;
+        const cooldownMinutes = cooldownSeconds / 60;
+        
+        // Rajaus: vähintään 20 minuuttia
+        if (cooldownMinutes < 20) {
+          continue;
+        }
+        
+        // Hae lämpötilat jakson alussa ja lopussa
+        const startTelemetry = telemetry.results[0];
+        const endTelemetry = pwrUp;
+        
+        // Laske lämpötilan pudotusnopeus (°C/h)
+        const storageTempDrop = startTelemetry.tep2 && endTelemetry.tep2 
+          ? startTelemetry.tep2 - endTelemetry.tep2 
+          : null;
+        const cooldownRate = storageTempDrop && cooldownHours > 0
+          ? storageTempDrop / cooldownHours
+          : null;
+        
+        cooldownEvents.push({
+          schedule_id: schedule.id,
+          period_start: schedule.start,
+          period_end: schedule.end,
+          pwr_down_time: new Date(pwrDown.timestamp * 1000).toISOString(),
+          first_heating: new Date(pwrUp.timestamp * 1000).toISOString(),
+          cooldown_duration_h: parseFloat(cooldownHours.toFixed(2)),
+          outdoor_temp: startTelemetry.tep8,
+          storage_temp_start: startTelemetry.tep2,
+          storage_temp_end: endTelemetry.tep2,
+          storage_temp_drop: storageTempDrop ? parseFloat(storageTempDrop.toFixed(2)) : null,
+          cooldown_rate_c_per_h: cooldownRate ? parseFloat(cooldownRate.toFixed(2)) : null,
+          avg_price: schedule.avg_price,
+          duration_hours: schedule.duration_hours
+        });
+        
+        if (cooldownEvents.length >= limit) break;
+      }
+
+      return cooldownEvents;
+    }
+
     // POST /api/write - ESP32 sends telemetry data
     if (url.pathname === '/api/write' && request.method === 'POST') {
       try {
@@ -248,6 +335,944 @@ export default {
         return new Response(JSON.stringify({ error: error.message }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /api/cooldown-analysis - Analysoi lämmönpudotusajat olemassa olevasta datasta
+    if (url.pathname === '/api/cooldown-analysis' && request.method === 'GET') {
+      try {
+        const limit = parseInt(url.searchParams.get('limit') || '100');
+        
+        // Debug mode: näytä tep9 muutokset
+        if (url.searchParams.get('debug') === 'changes') {
+          const telemetry = await env.DB.prepare(`
+            SELECT timestamp, tep9, pwr, tep8, tep3
+            FROM telemetry
+            WHERE tep9 IS NOT NULL
+            ORDER BY timestamp DESC
+            LIMIT 500
+          `).all();
+          
+          const results = telemetry.results.reverse();
+          const changes = [];
+          const tep9Values = new Set();
+          
+          for (let i = 1; i < results.length; i++) {
+            const prev = results[i - 1];
+            const curr = results[i];
+            const change = curr.tep9 - prev.tep9;
+            
+            tep9Values.add(curr.tep9);
+            
+            if (Math.abs(change) >= 0.5) {
+              changes.push({
+                timestamp: new Date(curr.timestamp * 1000).toISOString(),
+                prev_tep9: prev.tep9,
+                curr_tep9: curr.tep9,
+                change: change.toFixed(1),
+                pwr: curr.pwr
+              });
+            }
+          }
+          
+          return new Response(JSON.stringify({
+            total_rows: telemetry.results.length,
+            unique_tep9_values: Array.from(tep9Values).sort((a, b) => a - b),
+            changes_over_0_5C: changes.length,
+            first_20_changes: changes.slice(0, 20),
+            last_20_changes: changes.slice(-20)
+          }, null, 2), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        
+        // Yksinkertainen testi: hae vain telemetria
+        const telemetry = await env.DB.prepare(`
+          SELECT timestamp, tep9, pwr, tep8, tep3
+          FROM telemetry
+          WHERE tep9 IS NOT NULL
+          ORDER BY timestamp DESC
+          LIMIT 100
+        `).all();
+        
+        return new Response(JSON.stringify({
+          data: [],
+          count: 0,
+          debug: {
+            telemetry_rows: telemetry.results.length,
+            sample: telemetry.results.slice(0, 3)
+          },
+          message: 'Debug mode - tarkista että telemetria toimii'
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+        
+      } catch (error) {
+        return new Response(JSON.stringify({ 
+          error: error.message,
+          stack: error.stack,
+          name: error.name
+        }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /api/cooldown-debug - Debug endpoint  
+    if (url.pathname === '/api/cooldown-debug' && request.method === 'GET') {
+      try {
+        const schedRes = await env.DB.prepare(`SELECT * FROM schedules ORDER BY start DESC LIMIT 2`).all();
+        const telRes = await env.DB.prepare(`SELECT * FROM telemetry ORDER BY timestamp LIMIT 10`).all();
+        
+        return new Response(JSON.stringify({
+          schedules: schedRes.results,
+          telemetry: telRes.results
+        }, null, 2), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /api/cooldown-analysis - Analysoi lämmönpudotusajat
+    if (url.pathname === '/api/cooldown-analysis' && request.method === 'GET') {
+      try {
+        const limit = parseInt(url.searchParams.get('limit') || '50');
+        
+        // Hae viimeisimmät optimoidut jaksot schedules-taulusta
+        const schedules = await env.DB.prepare(`
+          SELECT id, start, end, date, duration_hours, avg_price
+          FROM schedules
+          ORDER BY start DESC
+          LIMIT ?
+        `).bind(limit).all();
+
+        const cooldownData = [];
+
+        // Käy läpi jokainen jakso
+        for (const schedule of schedules.results) {
+          // Muunna ISO timestamp Unix timestampiksi
+          const periodStart = Math.floor(new Date(schedule.start).getTime() / 1000);
+          const periodEnd = Math.floor(new Date(schedule.end).getTime() / 1000);
+          
+          // Hae lämpötilat jakson alusta (ensimmäiset 5 min)
+          const startTemps = await env.DB.prepare(`
+            SELECT tep8, tep3, timestamp
+            FROM telemetry
+            WHERE timestamp >= ? AND timestamp <= ?
+            ORDER BY timestamp ASC
+            LIMIT 1
+          `).bind(periodStart, periodStart + 300).all();
+
+          if (startTemps.results.length === 0) {
+            console.log(`No start temps for period ${schedule.id}, period_start=${periodStart}`);
+            continue;
+          }
+
+          const startData = startTemps.results[0];
+          
+          // Etsi ensimmäinen lämmitys (pwr > 30) jakson päättymisen jälkeen
+          const firstHeating = await env.DB.prepare(`
+            SELECT timestamp, pwr
+            FROM telemetry
+            WHERE timestamp > ? AND pwr > 30
+            ORDER BY timestamp ASC
+            LIMIT 1
+          `).bind(periodEnd).all();
+
+          if (firstHeating.results.length === 0) {
+            console.log(`No heating found after period ${schedule.id}, period_end=${periodEnd}`);
+            continue;
+          }
+
+          const heatingStart = firstHeating.results[0].timestamp;
+          const cooldownMinutes = Math.round((heatingStart - periodEnd) / 60);
+
+          cooldownData.push({
+            schedule_id: schedule.id,
+            period_start: schedule.start,
+            period_end: schedule.end,
+            period_duration_hours: schedule.duration_hours,
+            avg_price: schedule.avg_price,
+            outdoor_temp_start: startData.tep8,
+            storage_temp_start: startData.tep3,
+            cooldown_minutes: cooldownMinutes,
+            heating_power: firstHeating.results[0].pwr,
+            first_heating_timestamp: new Date(heatingStart * 1000).toISOString()
+          });
+        }
+
+        // Laske tilastot
+        const stats = {
+          total_periods: cooldownData.length,
+          avg_cooldown: cooldownData.length > 0 
+            ? Math.round(cooldownData.reduce((sum, d) => sum + d.cooldown_minutes, 0) / cooldownData.length)
+            : 0,
+          min_cooldown: cooldownData.length > 0 
+            ? Math.min(...cooldownData.map(d => d.cooldown_minutes))
+            : 0,
+          max_cooldown: cooldownData.length > 0
+            ? Math.max(...cooldownData.map(d => d.cooldown_minutes))
+            : 0,
+          avg_outdoor_temp: cooldownData.length > 0
+            ? (cooldownData.reduce((sum, d) => sum + d.outdoor_temp_start, 0) / cooldownData.length).toFixed(1)
+            : 0,
+          avg_storage_temp: cooldownData.length > 0
+            ? (cooldownData.reduce((sum, d) => sum + d.storage_temp_start, 0) / cooldownData.length).toFixed(1)
+            : 0
+        };
+
+        return new Response(JSON.stringify({
+          cooldown_data: cooldownData,
+          statistics: stats
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ 
+          error: error.message,
+          stack: error.stack 
+        }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /cooldown-raportti - Cooldown-analyysiraportti
+    if (url.pathname === '/cooldown-raportti' && request.method === 'GET') {
+      try {
+        const limit = parseInt(url.searchParams.get('limit') || '200');
+        
+        // Hae cooldown-data suoraan (ei fetch)
+        const data = await getCooldownData(limit);
+
+        if (data.length === 0) {
+          return new Response(`
+            <!DOCTYPE html>
+            <html><head><meta charset='utf-8'><title>Ei dataa</title></head>
+            <body style='font-family:sans-serif;text-align:center;padding:50px;'>
+              <h1>⚠️ Ei cooldown-dataa saatavilla</h1>
+              <p>Odota että optimoituja jaksoja on suoritettu ja dataa kerätty.</p>
+              <p><a href='/'>Palaa etusivulle</a></p>
+            </body></html>
+          `, {
+            headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+
+        // Tilastot (muunnos h → min)
+        const cooldownTimes = data.map(d => d.cooldown_duration_h * 60).filter(v => v != null);
+        const outdoorTemps = data.map(d => d.outdoor_temp).filter(v => v != null);
+        const storageTemps = data.map(d => d.storage_temp_start).filter(v => v != null);
+        const cooldownRates = data.map(d => d.cooldown_rate_c_per_h).filter(v => v != null);
+
+        const avgCooldown = (cooldownTimes.reduce((a, b) => a + b, 0) / cooldownTimes.length).toFixed(1);
+        const minCooldown = Math.min(...cooldownTimes);
+        const maxCooldown = Math.max(...cooldownTimes);
+        const avgOutdoor = (outdoorTemps.reduce((a, b) => a + b, 0) / outdoorTemps.length).toFixed(1);
+        const avgStorage = storageTemps.length > 0 
+          ? (storageTemps.reduce((a, b) => a + b, 0) / storageTemps.length).toFixed(1)
+          : 'N/A';
+        const avgCooldownRate = cooldownRates.length > 0 
+          ? (cooldownRates.reduce((a, b) => a + b, 0) / cooldownRates.length).toFixed(2)
+          : 'N/A';
+
+        // Korrelaatiot (Pearson)
+        function correlation(x, y) {
+          const n = Math.min(x.length, y.length);
+          if (n === 0) return 0;
+          const meanX = x.reduce((a, b) => a + b, 0) / n;
+          const meanY = y.reduce((a, b) => a + b, 0) / n;
+          let num = 0, denomX = 0, denomY = 0;
+          for (let i = 0; i < n; i++) {
+            num += (x[i] - meanX) * (y[i] - meanY);
+            denomX += (x[i] - meanX) ** 2;
+            denomY += (y[i] - meanY) ** 2;
+          }
+          return denomX === 0 || denomY === 0 ? 0 : num / Math.sqrt(denomX * denomY);
+        }
+
+        const corrOutdoorCooldown = correlation(outdoorTemps, cooldownTimes);
+        const corrStorageCooldown = correlation(storageTemps, cooldownTimes);
+
+        // Lineaarinen regressio: cooldown = a * outdoor + c
+        function linearRegression(cooldowns, outdoors) {
+          // Varmista että molemmat ovat samankokoisia ja ilman NaN-arvoja
+          const validData = [];
+          for (let i = 0; i < Math.min(cooldowns.length, outdoors.length); i++) {
+            if (!isNaN(cooldowns[i]) && !isNaN(outdoors[i]) && 
+                cooldowns[i] != null && outdoors[i] != null) {
+              validData.push({ cooldown: cooldowns[i], outdoor: outdoors[i] });
+            }
+          }
+          
+          const n = validData.length;
+          if (n < 2) return { a: '0.000', c: '0.0', r2: '0.000', rmse: '0.0' };
+
+          // Keskiarvot
+          const meanCooldown = validData.reduce((sum, d) => sum + d.cooldown, 0) / n;
+          const meanOutdoor = validData.reduce((sum, d) => sum + d.outdoor, 0) / n;
+
+          // Laskee kertoimet
+          let sumXY = 0, sumXX = 0;
+          for (let i = 0; i < n; i++) {
+            sumXY += (validData[i].outdoor - meanOutdoor) * (validData[i].cooldown - meanCooldown);
+            sumXX += (validData[i].outdoor - meanOutdoor) ** 2;
+          }
+          const a = sumXX === 0 ? 0 : sumXY / sumXX;
+          const c = meanCooldown - a * meanOutdoor;
+
+          // R² ja RMSE
+          let ssRes = 0, ssTot = 0;
+          for (let i = 0; i < n; i++) {
+            const predicted = a * validData[i].outdoor + c;
+            ssRes += (validData[i].cooldown - predicted) ** 2;
+            ssTot += (validData[i].cooldown - meanCooldown) ** 2;
+          }
+          const r2 = ssTot === 0 ? 0 : 1 - (ssRes / ssTot);
+          const rmse = Math.sqrt(ssRes / n);
+
+          return { a: a.toFixed(3), c: c.toFixed(1), r2: r2.toFixed(3), rmse: rmse.toFixed(1) };
+        }
+
+        const regression = linearRegression(cooldownTimes, outdoorTemps);
+
+        // Ongelma-analyysi
+        const problems = [];
+        if (data.length < 10) problems.push(`Vain ${data.length} datapistettä. Kerää vähintään 20 pistettä luotettavaa analyysiä varten.`);
+        if (Math.abs(corrOutdoorCooldown) < 0.5) problems.push(`Heikko korrelaatio ulkolämpötilan kanssa (${corrOutdoorCooldown.toFixed(2)}). Mallin tarkkuus voi kärsiä.`);
+        if (parseFloat(regression.r2) < 0.5) problems.push(`Matala R² (${regression.r2}). Mallin selitysaste alle 50%.`);
+        if (parseFloat(regression.rmse) > 20) problems.push(`Suuri RMSE (${regression.rmse} min). Ennusteen tarkkuus ±${regression.rmse} minuuttia.`);
+        if (cooldownRates.length === 0) problems.push(`Varaajan lämpötilatietoa (tep2) ei saatavilla. Jäähtymisvauhti-analyysi ei ole käytettävissä.`);
+
+        // Ryhmittele ulkolämpötilan mukaan (5°C binit)
+        const tempBins = {};
+        for (const d of data) {
+          if (d.outdoor_temp == null || d.cooldown_duration_h == null) continue;
+          const bin = Math.floor(d.outdoor_temp / 5) * 5;
+          if (!tempBins[bin]) tempBins[bin] = [];
+          tempBins[bin].push(d.cooldown_duration_h * 60); // h → min
+        }
+        const binLabels = Object.keys(tempBins).sort((a, b) => a - b);
+        const binAvgs = binLabels.map(bin => 
+          (tempBins[bin].reduce((a, b) => a + b, 0) / tempBins[bin].length).toFixed(1)
+        );
+        const binCounts = binLabels.map(bin => tempBins[bin].length);
+
+        // Jäähtymisvauhti lämpötiloittain (°C/h)
+        const rateBins = {};
+        for (const d of data) {
+          if (d.outdoor_temp == null || d.cooldown_rate_c_per_h == null) continue;
+          const bin = Math.floor(d.outdoor_temp / 5) * 5;
+          if (!rateBins[bin]) rateBins[bin] = [];
+          rateBins[bin].push(d.cooldown_rate_c_per_h);
+        }
+        const rateBinLabels = Object.keys(rateBins).sort((a, b) => a - b);
+        const rateBinAvgs = rateBinLabels.map(bin => 
+          (rateBins[bin].reduce((a, b) => a + b, 0) / rateBins[bin].length).toFixed(2)
+        );
+
+        // Aikasarja (päivittäin)
+        const dailyData = {};
+        for (const d of data) {
+          const day = d.period_start.substring(0, 10);
+          if (!dailyData[day]) dailyData[day] = [];
+          if (d.cooldown_duration_h != null) dailyData[day].push(d.cooldown_duration_h * 60);
+        }
+        const days = Object.keys(dailyData).sort();
+        const dailyAvgs = days.map(day => 
+          (dailyData[day].reduce((a, b) => a + b, 0) / dailyData[day].length).toFixed(1)
+        );
+
+        // HTML-raportti
+        const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset='utf-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1'>
+  <title>Cooldown-analyysi</title>
+  <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0'></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #ffffff;
+      min-height: 100vh;
+      padding: 10px;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 2.2em;
+      font-weight: 700;
+      background: linear-gradient(135deg, #00d9ff 0%, #667eea 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+    h2 {
+      color: #00d9ff;
+      margin: 30px 0 15px 0;
+      border-bottom: 2px solid rgba(0, 217, 255, 0.3);
+      padding-bottom: 10px;
+    }
+    .subtitle {
+      text-align: center;
+      color: #a0aec0;
+      margin-bottom: 20px;
+      font-size: 0.95em;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 15px;
+      margin: 25px 0;
+    }
+    .stat-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      transition: all 0.3s ease;
+    }
+    .stat-card:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: #00d9ff;
+      transform: translateY(-3px);
+    }
+    .stat-card.success {
+      border-color: #22c55e;
+      background: rgba(34, 197, 94, 0.1);
+    }
+    .stat-card.warning {
+      border-color: #f5576c;
+      background: rgba(245, 87, 108, 0.1);
+    }
+    .stat-value {
+      font-size: 2em;
+      font-weight: bold;
+      color: #00d9ff;
+      margin: 10px 0;
+    }
+    .stat-label {
+      font-size: 0.85em;
+      color: #a0aec0;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .stat-sub {
+      font-size: 0.9em;
+      color: #e0e0e0;
+      margin-top: 8px;
+    }
+    .chart-container {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      padding: 20px;
+      border-radius: 12px;
+      margin: 20px 0;
+    }
+    canvas {
+      max-height: 400px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    canvas:hover {
+      opacity: 0.9;
+    }
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.9);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      animation: fadeIn 0.2s;
+    }
+    .modal.active {
+      display: flex;
+    }
+    .modal-content {
+      position: relative;
+      width: 95%;
+      height: 90%;
+      max-width: 1400px;
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    }
+    .modal-close {
+      position: absolute;
+      top: 10px;
+      right: 15px;
+      font-size: 32px;
+      color: #a0aec0;
+      cursor: pointer;
+      background: none;
+      border: none;
+      z-index: 1001;
+      transition: color 0.2s;
+    }
+    .modal-close:hover {
+      color: #00d9ff;
+    }
+    .modal canvas {
+      max-height: calc(90vh - 80px) !important;
+      cursor: default;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .problems {
+      background: rgba(255, 193, 7, 0.15);
+      border-left: 4px solid #ffc107;
+      padding: 20px;
+      margin: 25px 0;
+      border-radius: 8px;
+    }
+    .problems h3 {
+      margin: 0 0 12px 0;
+      color: #ffc107;
+    }
+    .problems ul {
+      margin: 10px 0 0 20px;
+      color: #e0e0e0;
+      line-height: 1.8;
+    }
+    .success-box {
+      background: rgba(34, 197, 94, 0.15);
+      border-left: 4px solid #22c55e;
+      padding: 20px;
+      margin: 25px 0;
+      border-radius: 8px;
+    }
+    .success-box h3 {
+      margin: 0 0 10px 0;
+      color: #22c55e;
+    }
+    .formula {
+      background: rgba(102, 126, 234, 0.1);
+      border: 1px solid rgba(102, 126, 234, 0.3);
+      padding: 15px;
+      border-radius: 8px;
+      margin: 15px 0;
+      font-family: 'Courier New', monospace;
+      text-align: center;
+      color: #667eea;
+      font-size: 1.1em;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 768px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+    }
+    .timestamp {
+      text-align: center;
+      color: #a0aec0;
+      margin-top: 40px;
+      font-size: 0.85em;
+    }
+  </style>
+</head>
+<body>
+  <div class='container'>
+    <h1>❄️ Cooldown-analyysi</h1>
+    <div class='subtitle'>
+      Lämmönpudotusvaiheen kesto optimoiduissa jaksoissa
+      <br>${data.length} datapistettä
+      ${data.length > 0 ? `(${new Date(data[data.length-1].cooldown_start).toLocaleDateString('fi-FI')} – ${new Date(data[0].cooldown_start).toLocaleDateString('fi-FI')})` : ''}
+    </div>
+
+    <div class='stats'>
+      <div class='stat-card'>
+        <div class='stat-label'>Keskimääräinen cooldown</div>
+        <div class='stat-value'>${avgCooldown} min</div>
+        <div class='stat-sub'>${minCooldown} – ${maxCooldown} min</div>
+      </div>
+      <div class='stat-card'>
+        <div class='stat-label'>Ulkolämpötila (ka)</div>
+        <div class='stat-value'>${avgOutdoor}°C</div>
+      </div>
+      <div class='stat-card'>
+        <div class='stat-label'>Varaajan lämpötila (ka)</div>
+        <div class='stat-value'>${avgStorage !== 'N/A' ? avgStorage + '°C' : avgStorage}</div>
+      </div>
+      <div class='stat-card'>
+        <div class='stat-label'>Jäähtymisvauhti (ka)</div>
+        <div class='stat-value'>${avgCooldownRate !== 'N/A' ? avgCooldownRate + '°C/h' : avgCooldownRate}</div>
+        <div class='stat-sub'>Varaajan lämpötilan lasku</div>
+      </div>
+      <div class='stat-card ${Math.abs(corrOutdoorCooldown) > 0.7 ? 'success' : 'warning'}' title='Pearson-korrelaatio. Mittaa lineaarista yhteyttä. Arvo -1 tai 1 = vahva yhteys, 0 = ei yhteyttä. |r| > 0.7 = vahva, 0.5-0.7 = kohtalainen, < 0.5 = heikko.'>
+        <div class='stat-label'>Korrelaatio: Outdoor ↔ Cooldown</div>
+        <div class='stat-value'>${corrOutdoorCooldown.toFixed(2)}</div>
+        <div class='stat-sub'>${Math.abs(corrOutdoorCooldown) > 0.7 ? 'Vahva yhteys' : 'Heikohko yhteys'}</div>
+      </div>
+      <div class='stat-card ${Math.abs(corrStorageCooldown) > 0.5 ? 'success' : 'warning'}' title='Pearson-korrelaatio varaajan lämpötilan ja cooldown-ajan välillä.'>
+        <div class='stat-label'>Korrelaatio: Storage ↔ Cooldown</div>
+        <div class='stat-value'>${corrStorageCooldown.toFixed(2)}</div>
+      </div>
+      <div class='stat-card ${parseFloat(regression.r2) > 0.7 ? 'success' : 'warning'}' title='R² = Selitysaste. Kuinka hyvin malli ennustaa dataa. 1.0 = täydellinen, 0.7+ = hyvä, 0.5-0.7 = kohtalainen, <0.5 = heikko. Mittaa mallin tarkkuutta.'>
+        <div class='stat-label'>R² Score (malli)</div>
+        <div class='stat-value'>${regression.r2}</div>
+        <div class='stat-sub'>Selitysaste ${(parseFloat(regression.r2) * 100).toFixed(0)}%</div>
+      </div>
+      <div class='stat-card ${parseFloat(regression.rmse) < 15 ? 'success' : 'warning'}' title='RMSE = Root Mean Square Error. Keskimääräinen virhe ennusteessa minuuteissa. <15 min = hyvä, 15-25 min = kohtalainen, >25 min = heikko. Pienempi on parempi!'>
+        <div class='stat-label'>RMSE (virhe)</div>
+        <div class='stat-value'>±${regression.rmse} min</div>
+        <div class='stat-sub'>Ennusteen tarkkuus</div>
+      </div>
+    </div>
+
+    ${problems.length > 0 ? `
+    <div class='problems'>
+      <h3>⚠️ Huomioitavaa</h3>
+      <ul>${problems.map(p => `<li>${p}</li>`).join('')}</ul>
+    </div>` : `
+    <div class='success-box'>
+      <h3>✅ Data on hyvälaatuista!</h3>
+      <p>Riittävästi datapisteitä ja vahvat korrelaatiot. Malli on luotettava.</p>
+    </div>`}
+
+    <h2>📐 Ennustemalli</h2>
+    <div class='formula'>
+      cooldown (min) = ${regression.a} × outdoor_temp + ${regression.c}
+    </div>
+    <p style='text-align:center; color:#a0aec0; margin-top:10px;'>
+      Esimerkki: ulkolämpötila -15°C → ${(parseFloat(regression.a) * -15 + parseFloat(regression.c)).toFixed(1)} min
+    </p>
+
+    <h2>📊 Ulkolämpötila vs Cooldown-kesto</h2>
+    <div class='chart-container'>
+      <canvas id='scatterChart'></canvas>
+    </div>
+
+    <h2>🌡️ Cooldown-kesto lämpötilan mukaan (5°C binit)</h2>
+    <div class='chart-container'>
+      <canvas id='binnedChart'></canvas>
+    </div>
+
+    <h2>❄️ Jäähtymisvauhti (°C/h) eri lämpötiloissa</h2>
+    <div class='chart-container'>
+      <canvas id='cooldownRateChart'></canvas>
+    </div>
+
+    <div class='grid-2'>
+      <div>
+        <h2>📈 Aikasarja (päivittäin)</h2>
+        <div class='chart-container'>
+          <canvas id='timeSeriesChart'></canvas>
+        </div>
+      </div>
+      <div>
+        <h2>📊 Jakauma</h2>
+        <div class='chart-container'>
+          <canvas id='histogramChart'></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class='timestamp'>
+      Raportti luotu: ${new Date().toLocaleString('fi-FI')}
+    </div>
+  </div>
+
+  <script>
+    const scatterData = ${JSON.stringify(data.map(d => ({ x: d.outdoor_temp, y: d.cooldown_duration_h * 60 })).filter(d => d.x != null && d.y != null))};
+    
+    // Scatter plot
+    new Chart(document.getElementById('scatterChart'), {
+      type: 'scatter',
+      data: {
+        datasets: [{
+          label: 'Cooldown-kesto',
+          data: scatterData,
+          backgroundColor: 'rgba(0, 217, 255, 0.6)',
+          borderColor: '#00d9ff',
+          pointRadius: 5,
+          pointHoverRadius: 8
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { 
+            title: { display: true, text: 'Ulkolämpötila (°C)', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          },
+          y: { 
+            title: { display: true, text: 'Cooldown-kesto (min)', color: '#a0aec0' },
+            beginAtZero: true,
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: '#a0aec0' } }
+        }
+      }
+    });
+
+    // Binned bar chart
+    new Chart(document.getElementById('binnedChart'), {
+      type: 'bar',
+      data: {
+        labels: ${JSON.stringify(binLabels.map(b => `${b}°C to ${parseInt(b)+5}°C`))},
+        datasets: [{
+          label: 'Keskimääräinen cooldown (min)',
+          data: ${JSON.stringify(binAvgs)},
+          backgroundColor: 'rgba(102, 126, 234, 0.8)',
+          borderColor: '#667eea',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { 
+            title: { display: true, text: 'Lämpötila-alue', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          },
+          y: { 
+            beginAtZero: true,
+            title: { display: true, text: 'Cooldown (min)', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: '#a0aec0' } }
+        }
+      }
+    });
+
+    // Cooldown rate (°C/h) by temperature
+    new Chart(document.getElementById('cooldownRateChart'), {
+      type: 'bar',
+      data: {
+        labels: ${JSON.stringify(rateBinLabels.map(t => t + '°C'))},
+        datasets: [{
+          label: 'Jäähtymisvauhti (°C/h)',
+          data: ${JSON.stringify(rateBinAvgs)},
+          backgroundColor: 'rgba(16, 185, 129, 0.8)',
+          borderColor: '#10b981',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { 
+            title: { display: true, text: 'Ulkolämpötila', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          },
+          y: { 
+            beginAtZero: true,
+            title: { display: true, text: 'Jäähtymisvauhti (°C/h)', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: '#a0aec0' } },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return context.dataset.label + ': ' + context.parsed.y.toFixed(2) + ' °C/h';
+              }
+            }
+          }
+        }
+      }
+    });
+
+    // Time series
+    new Chart(document.getElementById('timeSeriesChart'), {
+      type: 'line',
+      data: {
+        labels: ${JSON.stringify(days)},
+        datasets: [{
+          label: 'Cooldown (min)',
+          data: ${JSON.stringify(dailyAvgs)},
+          borderColor: '#00d9ff',
+          backgroundColor: 'rgba(0, 217, 255, 0.1)',
+          tension: 0.3,
+          fill: true
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { 
+            title: { display: true, text: 'Päivä', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          },
+          y: { 
+            beginAtZero: true,
+            title: { display: true, text: 'Cooldown (min)', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0' }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: '#a0aec0' } }
+        }
+      }
+    });
+
+    // Histogram
+    const binSize = 10;
+    const minVal = Math.min(...${JSON.stringify(cooldownTimes)});
+    const maxVal = Math.max(...${JSON.stringify(cooldownTimes)});
+    const numBins = Math.ceil((maxVal - minVal) / binSize);
+    const histBins = Array(numBins).fill(0);
+    ${JSON.stringify(cooldownTimes)}.forEach(val => {
+      const binIndex = Math.min(Math.floor((val - minVal) / binSize), numBins - 1);
+      histBins[binIndex]++;
+    });
+    const histLabels = Array.from({length: numBins}, (_, i) => {
+      const start = minVal + i * binSize;
+      return start + '-' + (start + binSize) + ' min';
+    });
+
+    new Chart(document.getElementById('histogramChart'), {
+      type: 'bar',
+      data: {
+        labels: histLabels,
+        datasets: [{
+          label: 'Lukumäärä',
+          data: histBins,
+          backgroundColor: 'rgba(245, 87, 108, 0.8)',
+          borderColor: '#f5576c',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { 
+            title: { display: true, text: 'Cooldown-kesto', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0', maxRotation: 45 }
+          },
+          y: { 
+            beginAtZero: true,
+            title: { display: true, text: 'Frekvenssi', color: '#a0aec0' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            ticks: { color: '#a0aec0', precision: 0 }
+          }
+        },
+        plugins: {
+          legend: { labels: { color: '#a0aec0' } }
+        }
+      }
+    });
+  </script>
+
+  <!-- Modal for enlarged charts -->
+  <div id="chartModal" class="modal">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeChartModal()">&times;</button>
+      <canvas id="modalCanvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // Chart zoom modal functionality
+    let currentChartInstance = null;
+
+    function openChartModal(chartId) {
+      const sourceCanvas = document.getElementById(chartId);
+      const modal = document.getElementById('chartModal');
+      const modalCanvas = document.getElementById('modalCanvas');
+      
+      // Clone the chart configuration and recreate in modal
+      const sourceChart = Chart.getChart(chartId);
+      if (!sourceChart) return;
+
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+
+      // Destroy previous modal chart if exists
+      if (currentChartInstance) {
+        currentChartInstance.destroy();
+      }
+
+      // Clone the chart config
+      const config = JSON.parse(JSON.stringify(sourceChart.config));
+      
+      // Create new chart in modal
+      currentChartInstance = new Chart(modalCanvas, config);
+    }
+
+    function closeChartModal() {
+      const modal = document.getElementById('chartModal');
+      modal.classList.remove('active');
+      document.body.style.overflow = 'auto';
+      
+      if (currentChartInstance) {
+        currentChartInstance.destroy();
+        currentChartInstance = null;
+      }
+    }
+
+    // Close modal on ESC key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeChartModal();
+    });
+
+    // Close modal on backdrop click
+    document.getElementById('chartModal').addEventListener('click', (e) => {
+      if (e.target.id === 'chartModal') closeChartModal();
+    });
+
+    // Add click handlers to all chart canvases
+    ['scatterChart', 'barChart', 'cooldownRateChart', 'timeSeriesChart', 'histogramChart'].forEach(chartId => {
+      document.getElementById(chartId).addEventListener('click', () => openChartModal(chartId));
+      document.getElementById(chartId).style.cursor = 'pointer';
+    });
+  </script>
+</body>
+</html>`;
+
+        return new Response(html, {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+
+      } catch (error) {
+        return new Response('Error: ' + error.message + '\n\n' + error.stack, { 
+          status: 500,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
       }
     }

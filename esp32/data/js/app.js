@@ -1397,17 +1397,9 @@ async function loadSettings() {
             <div class="settings-group">
                 <h3>🔧 Optimointi</h3>
                 <div class="setting-item">
-                    <label>Optimointiprofiili:</label>
-                    <select id="optimization_profile">
-                        <option value="1" ${(config.optimization_profile || 1) === 1 ? 'selected' : ''}>Välttää kalliita tunteja</option>
-                        <option value="2" ${config.optimization_profile === 2 ? 'selected' : ''}>Hyödyntää halpoja tunteja</option>
-                    </select>
-                    <span class="setting-hint">Profiili 1: Vähentää lämmitystä kalliimpina tunteina. Profiili 2: Lisää lämmitystä (esilämmitys) halvimpina tunteina.</span>
-                </div>
-                <div class="setting-item">
                     <label>Alennustunnit/vrk:</label>
                     <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
-                    <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
+                    <span class="setting-hint">Montako tuntia lämmitystä vähennetään kalliimpina tunteina päivässä</span>
                 </div>
                 <div class="setting-item">
                     <label>Max jaksoja/vrk:</label>
@@ -1584,7 +1576,6 @@ async function saveSettingsOnly() {
         // Optimization settings
         const [scheduleHour, scheduleMinute] = document.getElementById('schedule_time').value.split(':');
         const optimizationData = {
-            optimization_profile: parseInt(document.getElementById('optimization_profile').value),
             reduction_hours: parseFloat(document.getElementById('reduction_hours').value),
             max_periods: parseInt(document.getElementById('max_periods').value),
             max_period_hours: parseFloat(document.getElementById('max_period_hours').value),
