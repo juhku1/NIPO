@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS telemetry (
   
   -- Metadata
   reason TEXT,        -- Log reason (boot, snapshot, interval, etc.)
-  mode TEXT           -- Logging mode (general/detailed)
+  mode TEXT,          -- Logging mode (general/detailed)
+  profile INTEGER     -- Active optimization profile (1=avoid expensive, 2=use cheap)
 );
 
 -- Index for fast queries by timestamp

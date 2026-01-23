@@ -26,8 +26,9 @@ export default {
             timestamp, device_id,
             tep1, tep2, tep3, tep4, tep5, tep6, tep7, tep8, tep9,
             pwr, mode, reason,
-            st1, st2, st3, st4, st5
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            st1, st2, st3, st4, st5,
+            profile
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
           timestamp,
           data.device_id || 'esp32',
@@ -47,7 +48,8 @@ export default {
           data.status?.st2 || null,
           data.status?.st3 || null,
           data.status?.st4 || null,
-          data.status?.st5 || null
+          data.status?.st5 || null,
+          data.profile || null
         ).run();
 
         console.log('DB result:', JSON.stringify(result.meta));

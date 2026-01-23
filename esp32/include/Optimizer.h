@@ -32,6 +32,12 @@ struct Period {
     float duration_hours; // Duration in hours
 };
 
+// Optimization profiles
+enum OptimizationProfile {
+    PROFILE_AVOID_EXPENSIVE = 1,  // Find expensive periods, reduce temp
+    PROFILE_USE_CHEAP = 2         // Find cheap periods, increase temp
+};
+
 class Optimizer {
 public:
     // Configuration
@@ -49,7 +55,8 @@ public:
               int slotMinutes = DEFAULT_SLOT_MINUTES,
               float minPeriodHours = DEFAULT_MIN_PERIOD_HOURS,
               float maxPeriodHours = DEFAULT_MAX_PERIOD_HOURS,
-              float minGapHours = DEFAULT_MIN_GAP_HOURS);
+              float minGapHours = DEFAULT_MIN_GAP_HOURS,
+              OptimizationProfile profile = PROFILE_AVOID_EXPENSIVE);
     
     // Optimize single day
     std::vector<Period> optimizeDay(const std::vector<PriceEntry>& prices);
@@ -66,6 +73,10 @@ public:
     void setMinPeriodHours(float hours) { _minPeriodHours = hours; }
     void setMaxPeriodHours(float hours) { _maxPeriodHours = hours; }
     void setMinGapHours(float hours) { _minGapHours = hours; }
+    void setProfile(OptimizationProfile profile) { _profile = profile; }
+    
+    // Getters
+    OptimizationProfile getProfile() const { return _profile; }
     
 private:
     float _totalHours;
@@ -76,10 +87,13 @@ private:
     float _minPeriodHours;
     float _maxPeriodHours;
     float _minGapHours;
+    OptimizationProfile _profile;
     
     // Helper functions
     std::vector<PriceSlot> aggregateToSlots(const std::vector<PriceEntry>& prices);
+    std::vector<PriceSlot> findTargetSlots(const std::vector<PriceSlot>& slots, float totalHours);
     std::vector<PriceSlot> findMostExpensiveSlots(const std::vector<PriceSlot>& slots, float totalHours);
+    std::vector<PriceSlot> findCheapestSlots(const std::vector<PriceSlot>& slots, float totalHours);
     std::vector<Period> mergeAdjacentSlots(const std::vector<PriceSlot>& expensiveSlots);
     std::vector<Period> applyPeriodConstraints(const std::vector<Period>& periods);
     std::vector<Period> splitLongPeriods(const std::vector<Period>& periods);

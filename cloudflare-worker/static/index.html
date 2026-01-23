@@ -253,6 +253,7 @@
                     <div id="settings-container">
                         <!-- Settings will be loaded here by JavaScript -->
                         <div class="settings-loading">⏳ Ladataan asetuksia...</div>
+                        <button id="fetch-d1-week-btn" class="btn blue" style="margin-top:20px;width:100%;">Lataa viimeisin viikko D1:stä</button>
                     </div>
                 </div>
             </div>
@@ -260,6 +261,36 @@
     </div>
     
     <!-- Password protection - load first -->
+        <style>
+          .button-row {
+            display: flex;
+            gap: 10px;
+            justify-content: space-between;
+            margin-bottom: 20px;
+          }
+          .btn {
+            flex: 1 1 0;
+            min-width: 100px;
+            margin: 0;
+            padding: 12px 0;
+            font-size: 1.1em;
+            font-weight: bold;
+            border-radius: 8px;
+            border: none;
+            color: #fff;
+            text-align: center;
+            transition: filter 0.2s;
+          }
+          .btn:active, .btn:focus {
+            filter: brightness(0.9);
+          }
+          .red    { background: #e74c3c; }
+          .orange { background: #f39c12; }
+          .purple { background: #8e44ad; }
+          .blue   { background: #1abc9c; }
+          .yellow { background: #f1c40f; color: #333; }
+          .green  { background: #16a085; }
+        </style>
     <script src="js/auth.js"></script>
     
     <script src="js/chart.min.js"></script>
