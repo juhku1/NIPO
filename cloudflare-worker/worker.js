@@ -999,11 +999,6 @@ export default {
       <canvas id='scatterChart'></canvas>
     </div>
 
-    <h2>🌡️ Cooldown-kesto lämpötilan mukaan (5°C binit)</h2>
-    <div class='chart-container'>
-      <canvas id='binnedChart'></canvas>
-    </div>
-
     <h2>❄️ Jäähtymisvauhti (°C/h) eri lämpötiloissa</h2>
     <div class='chart-container'>
       <canvas id='cooldownRateChart'></canvas>
@@ -1029,21 +1024,6 @@ export default {
       <canvas id='tempCurvesChart'></canvas>
     </div>
     ` : ''}
-
-    <div class='grid-2'>
-      <div>
-        <h2>📈 Aikasarja (päivittäin)</h2>
-        <div class='chart-container'>
-          <canvas id='timeSeriesChart'></canvas>
-        </div>
-      </div>
-      <div>
-        <h2>📊 Jakauma</h2>
-        <div class='chart-container'>
-          <canvas id='histogramChart'></canvas>
-        </div>
-      </div>
-    </div>
 
     <div class='timestamp'>
       Raportti luotu: ${new Date().toLocaleString('fi-FI')}
@@ -1078,41 +1058,6 @@ export default {
           y: { 
             title: { display: true, text: 'Cooldown-kesto (min)', color: '#a0aec0' },
             beginAtZero: true,
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0' }
-          }
-        },
-        plugins: {
-          legend: { labels: { color: '#a0aec0' } }
-        }
-      }
-    });
-
-    // Binned bar chart
-    new Chart(document.getElementById('binnedChart'), {
-      type: 'bar',
-      data: {
-        labels: ${JSON.stringify(binLabels.map(b => `${b}°C to ${parseInt(b)+5}°C`))},
-        datasets: [{
-          label: 'Keskimääräinen cooldown (min)',
-          data: ${JSON.stringify(binAvgs)},
-          backgroundColor: 'rgba(102, 126, 234, 0.8)',
-          borderColor: '#667eea',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { 
-            title: { display: true, text: 'Lämpötila-alue', color: '#a0aec0' },
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0' }
-          },
-          y: { 
-            beginAtZero: true,
-            title: { display: true, text: 'Cooldown (min)', color: '#a0aec0' },
             grid: { color: 'rgba(255,255,255,0.1)' },
             ticks: { color: '#a0aec0' }
           }
@@ -1161,91 +1106,6 @@ export default {
               }
             }
           }
-        }
-      }
-    });
-
-    // Time series
-    new Chart(document.getElementById('timeSeriesChart'), {
-      type: 'line',
-      data: {
-        labels: ${JSON.stringify(days)},
-        datasets: [{
-          label: 'Cooldown (min)',
-          data: ${JSON.stringify(dailyAvgs)},
-          borderColor: '#00d9ff',
-          backgroundColor: 'rgba(0, 217, 255, 0.1)',
-          tension: 0.3,
-          fill: true
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { 
-            title: { display: true, text: 'Päivä', color: '#a0aec0' },
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0' }
-          },
-          y: { 
-            beginAtZero: true,
-            title: { display: true, text: 'Cooldown (min)', color: '#a0aec0' },
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0' }
-          }
-        },
-        plugins: {
-          legend: { labels: { color: '#a0aec0' } }
-        }
-      }
-    });
-
-    // Histogram
-    const binSize = 10;
-    const minVal = Math.min(...${JSON.stringify(cooldownTimes)});
-    const maxVal = Math.max(...${JSON.stringify(cooldownTimes)});
-    const numBins = Math.ceil((maxVal - minVal) / binSize);
-    const histBins = Array(numBins).fill(0);
-    ${JSON.stringify(cooldownTimes)}.forEach(val => {
-      const binIndex = Math.min(Math.floor((val - minVal) / binSize), numBins - 1);
-      histBins[binIndex]++;
-    });
-    const histLabels = Array.from({length: numBins}, (_, i) => {
-      const start = minVal + i * binSize;
-      return start + '-' + (start + binSize) + ' min';
-    });
-
-    new Chart(document.getElementById('histogramChart'), {
-      type: 'bar',
-      data: {
-        labels: histLabels,
-        datasets: [{
-          label: 'Lukumäärä',
-          data: histBins,
-          backgroundColor: 'rgba(245, 87, 108, 0.8)',
-          borderColor: '#f5576c',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { 
-            title: { display: true, text: 'Cooldown-kesto', color: '#a0aec0' },
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0', maxRotation: 45 }
-          },
-          y: { 
-            beginAtZero: true,
-            title: { display: true, text: 'Frekvenssi', color: '#a0aec0' },
-            grid: { color: 'rgba(255,255,255,0.1)' },
-            ticks: { color: '#a0aec0', precision: 0 }
-          }
-        },
-        plugins: {
-          legend: { labels: { color: '#a0aec0' } }
         }
       }
     });
@@ -1434,7 +1294,7 @@ export default {
     });
 
     // Add click handlers to all chart canvases
-    ['scatterChart', 'binnedChart', 'cooldownRateChart', 'timeSeriesChart', 'histogramChart'].forEach(chartId => {
+    ['scatterChart', 'cooldownRateChart'].forEach(chartId => {
       const chartElement = document.getElementById(chartId);
       if (chartElement) {
         chartElement.addEventListener('click', () => openChartModal(chartId));
