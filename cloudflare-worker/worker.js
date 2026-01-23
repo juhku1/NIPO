@@ -26,9 +26,8 @@ export default {
             timestamp, device_id,
             tep1, tep2, tep3, tep4, tep5, tep6, tep7, tep8, tep9,
             pwr, mode, reason,
-            st1, st2, st3, st4, st5,
-            profile
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            st1, st2, st3, st4, st5
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
           timestamp,
           data.device_id || 'esp32',
@@ -48,8 +47,7 @@ export default {
           data.status?.st2 || null,
           data.status?.st3 || null,
           data.status?.st4 || null,
-          data.status?.st5 || null,
-          data.profile || null
+          data.status?.st5 || null
         ).run();
 
         console.log('DB result:', JSON.stringify(result.meta));
@@ -268,12 +266,6 @@ export default {
         };
         const config = rangeConfig[range] || rangeConfig['24h'];
         const startTimestamp = Math.floor(Date.now() / 1000) - (config.hours * 3600);
-        
-        // Hae viimeisin optimointiprofiili
-        const profileSql = `SELECT profile FROM telemetry WHERE profile IS NOT NULL ORDER BY timestamp DESC LIMIT 1`;
-        const profileRes = await env.DB.prepare(profileSql).first();
-        const currentProfile = profileRes?.profile || 1;
-        const profileName = currentProfile === 2 ? 'Hyödyntää halpoja tunteja' : 'Välttää kalliita tunteja';
         
         // Hae telemetria ja hinnat D1:stä
         const telemetrySql = `
@@ -784,9 +776,6 @@ export default {
 <body>
   <div class='container'>
     <h1>⚡ Lämpöpumpun optimointiraportti</h1>
-    <div style='text-align:center; color:#cbd5e0; font-size:0.9em; margin-bottom:12px;'>
-      Aktiivinen profiili: <strong>${profileName}</strong>
-    </div>
     <div class='time-range-selector'>
       <button class='range-btn ${range === '6h' ? 'active' : ''}' data-range='6h'>6h</button>
       <button class='range-btn ${range === '24h' ? 'active' : ''}' data-range='24h'>24h</button>
