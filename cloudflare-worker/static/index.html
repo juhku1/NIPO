@@ -185,6 +185,19 @@
             </div>
             
             <button class="settings-btn" onclick="toggleTelemetrySettings()" style="margin-top: 20px; width: 100%;">⚙️ Asetukset</button>
+            
+            <!-- Reports Section -->
+            <div class="reports-box" style="margin-top: 20px; padding: 20px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(0, 217, 255, 0.3); border-radius: 12px;">
+                <h3 style="margin: 0 0 15px 0; color: #00d9ff; font-size: 1.1em;">📊 Raportit</h3>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <button onclick="window.open('/raportti', '_blank')" class="report-btn" style="padding: 12px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none; border-radius: 8px; color: white; font-size: 0.95em; font-weight: 600; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;">
+                        📈 Hintaraportti
+                    </button>
+                    <button onclick="window.open('/cooldown-raportti', '_blank')" class="report-btn" style="padding: 12px; background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); border: none; border-radius: 8px; color: white; font-size: 0.95em; font-weight: 600; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;">
+                        ❄️ Cooldown-raportti
+                    </button>
+                </div>
+            </div>
         </div>
             </div>
 
@@ -290,6 +303,14 @@
           .blue   { background: #1abc9c; }
           .yellow { background: #f1c40f; color: #333; }
           .green  { background: #16a085; }
+          
+          .report-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 217, 255, 0.3);
+          }
+          .report-btn:active {
+            transform: translateY(0);
+          }
         </style>
     <script src="js/auth.js"></script>
     
