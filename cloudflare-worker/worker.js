@@ -691,6 +691,37 @@ export default {
           (dailyData[day].reduce((a, b) => a + b, 0) / dailyData[day].length).toFixed(1)
         );
 
+        // Hae yksityiskohtainen lämpötiladata jokaiselle cooldown-jaksolle
+        const tempCurves = [];
+        for (const period of data.slice(0, Math.min(30, data.length))) { // Max 30 jaksoa
+          if (!period.cooldown_start || !period.cooldown_end) continue;
+          
+          const startTs = Math.floor(new Date(period.cooldown_start).getTime() / 1000);
+          const endTs = Math.floor(new Date(period.cooldown_end).getTime() / 1000);
+          
+          const curveData = await env.DB.prepare(`
+            SELECT 
+              timestamp - ? AS elapsed_seconds,
+              tep2 AS storage_temp
+            FROM telemetry
+            WHERE timestamp BETWEEN ? AND ?
+              AND tep2 IS NOT NULL
+            ORDER BY timestamp
+          `).bind(startTs, startTs, endTs).all();
+
+          if (curveData.results && curveData.results.length > 0) {
+            tempCurves.push({
+              date: period.period_start.substring(0, 10),
+              outdoor_temp: period.outdoor_temp || 0,
+              cooldown_duration: period.cooldown_duration_h * 60,
+              curve: curveData.results.map(r => ({
+                x: Math.round(r.elapsed_seconds / 60), // sekunnit -> minuutit
+                y: parseFloat(r.storage_temp)
+              }))
+            });
+          }
+        }
+
         // HTML-raportti
         const html = `<!DOCTYPE html>
 <html>
@@ -978,6 +1009,27 @@ export default {
       <canvas id='cooldownRateChart'></canvas>
     </div>
 
+    ${tempCurves.length > 0 ? `
+    <h2>🌡️ Lämpötilakäyrät cooldown-jaksoista</h2>
+    <div style='background: rgba(255,255,255,0.05); padding: 20px; border-radius: 8px; margin-bottom: 20px;'>
+      <div style='display: flex; align-items: center; gap: 15px; margin-bottom: 15px;'>
+        <button id='playBtn' style='background: #667eea; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 1em;'>▶ Play</button>
+        <input type='range' id='daySlider' min='0' max='${tempCurves.length - 1}' value='0' style='flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.2); outline: none; cursor: pointer;'>
+        <span id='currentDay' style='min-width: 280px; color: #a0aec0; font-size: 0.95em;'>Päivä: ${tempCurves[0].date}, Ulkolämpö: ${tempCurves[0].outdoor_temp.toFixed(1)}°C</span>
+      </div>
+      <div style='color: #a0aec0; font-size: 0.85em; margin-top: 10px;'>
+        <strong>Värikoodaus:</strong> 
+        <span style='color: #0066ff'>■</span> Kylmä (&lt;-10°C) 
+        <span style='color: #66b3ff'>■</span> Viileä (-10...0°C) 
+        <span style='color: #ff9933'>■</span> Lämmin (0...+5°C) 
+        <span style='color: #ff0000'>■</span> Kuuma (&gt;+5°C)
+      </div>
+    </div>
+    <div class='chart-container'>
+      <canvas id='tempCurvesChart'></canvas>
+    </div>
+    ` : ''}
+
     <div class='grid-2'>
       <div>
         <h2>📈 Aikasarja (päivittäin)</h2>
@@ -1197,6 +1249,131 @@ export default {
         }
       }
     });
+
+    // Lämpötilakäyrät cooldown-jaksoista
+    const tempCurvesData = ${JSON.stringify(tempCurves)};
+    
+    if (tempCurvesData.length > 0) {
+      function getTempColor(temp) {
+        if (temp < -10) return '#0066ff';      // tummansininen
+        if (temp < 0) return '#66b3ff';        // vaaleansininen
+        if (temp < 5) return '#ff9933';        // oranssi
+        return '#ff0000';                      // punainen
+      }
+
+      let currentDayIndex = 0;
+      let playInterval = null;
+      let tempCurvesChart = null;
+
+      function createTempCurvesChart() {
+        const canvas = document.getElementById('tempCurvesChart');
+        if (!canvas) return;
+
+        const datasets = tempCurvesData.map((period, index) => ({
+          label: period.date + ' (' + period.outdoor_temp.toFixed(1) + '°C)',
+          data: period.curve,
+          borderColor: getTempColor(period.outdoor_temp),
+          backgroundColor: 'transparent',
+          borderWidth: index === currentDayIndex ? 3 : 1,
+          pointRadius: 0,
+          tension: 0.3,
+          borderDash: index === currentDayIndex ? [] : [5, 5],
+          opacity: index === currentDayIndex ? 1.0 : 0.3
+        }));
+
+        const config = {
+          type: 'line',
+          data: { datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: {
+                type: 'linear',
+                title: { display: true, text: 'Aika cooldown-jakson alusta (min)', color: '#a0aec0' },
+                grid: { color: 'rgba(255,255,255,0.1)' },
+                ticks: { color: '#a0aec0' }
+              },
+              y: {
+                title: { display: true, text: 'Varaajan lämpötila (°C)', color: '#a0aec0' },
+                grid: { color: 'rgba(255,255,255,0.1)' },
+                ticks: { color: '#a0aec0' }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: function(context) {
+                    const period = tempCurvesData[context.datasetIndex];
+                    return period.date + ': ' + context.parsed.y.toFixed(1) + '°C (' + period.outdoor_temp.toFixed(1) + '°C ulkona)';
+                  }
+                }
+              }
+            },
+            elements: {
+              line: {
+                borderJoinStyle: 'round'
+              }
+            }
+          }
+        };
+
+        if (tempCurvesChart) tempCurvesChart.destroy();
+        tempCurvesChart = new Chart(canvas, config);
+      }
+
+      function updateHighlight(index) {
+        currentDayIndex = index;
+        const period = tempCurvesData[index];
+        document.getElementById('currentDay').textContent = 
+          'Päivä: ' + period.date + ', Ulkolämpö: ' + period.outdoor_temp.toFixed(1) + '°C, Kesto: ' + period.cooldown_duration.toFixed(0) + ' min';
+        
+        // Päivitä datasettien tyylit
+        tempCurvesChart.data.datasets.forEach((dataset, i) => {
+          dataset.borderWidth = i === index ? 3 : 1;
+          dataset.borderDash = i === index ? [] : [5, 5];
+        });
+        
+        // Päivitä opacity CSS:llä (Chart.js ei tue opacity suoraan)
+        const ctx = tempCurvesChart.ctx;
+        tempCurvesChart.update('none'); // Ei animaatiota
+      }
+
+      // Luo graafi
+      createTempCurvesChart();
+
+      // Slider event
+      const slider = document.getElementById('daySlider');
+      if (slider) {
+        slider.addEventListener('input', (e) => {
+          updateHighlight(parseInt(e.target.value));
+        });
+      }
+
+      // Play-nappi
+      const playBtn = document.getElementById('playBtn');
+      if (playBtn) {
+        playBtn.addEventListener('click', () => {
+          if (playInterval) {
+            clearInterval(playInterval);
+            playInterval = null;
+            playBtn.textContent = '▶ Play';
+          } else {
+            playBtn.textContent = '⏸ Pause';
+            playInterval = setInterval(() => {
+              currentDayIndex = (currentDayIndex + 1) % tempCurvesData.length;
+              slider.value = currentDayIndex;
+              updateHighlight(currentDayIndex);
+            }, 1000); // 1 sekunti per päivä
+          }
+        });
+      }
+
+      // Lisää click-handler modaliin
+      document.getElementById('tempCurvesChart').addEventListener('click', () => openChartModal('tempCurvesChart'));
+      document.getElementById('tempCurvesChart').style.cursor = 'pointer';
+    }
   </script>
 
   <!-- Modal for enlarged charts -->
@@ -1257,9 +1434,12 @@ export default {
     });
 
     // Add click handlers to all chart canvases
-    ['scatterChart', 'barChart', 'cooldownRateChart', 'timeSeriesChart', 'histogramChart'].forEach(chartId => {
-      document.getElementById(chartId).addEventListener('click', () => openChartModal(chartId));
-      document.getElementById(chartId).style.cursor = 'pointer';
+    ['scatterChart', 'binnedChart', 'cooldownRateChart', 'timeSeriesChart', 'histogramChart'].forEach(chartId => {
+      const chartElement = document.getElementById(chartId);
+      if (chartElement) {
+        chartElement.addEventListener('click', () => openChartModal(chartId));
+        chartElement.style.cursor = 'pointer';
+      }
     });
   </script>
 </body>
