@@ -694,10 +694,10 @@ export default {
         // Hae yksityiskohtainen lämpötiladata jokaiselle cooldown-jaksolle
         const tempCurves = [];
         for (const period of data.slice(0, Math.min(30, data.length))) { // Max 30 jaksoa
-          if (!period.cooldown_start || !period.cooldown_end) continue;
+          if (!period.pwr_down_time || !period.first_heating) continue;
           
-          const startTs = Math.floor(new Date(period.cooldown_start).getTime() / 1000);
-          const endTs = Math.floor(new Date(period.cooldown_end).getTime() / 1000);
+          const startTs = Math.floor(new Date(period.pwr_down_time).getTime() / 1000);
+          const endTs = Math.floor(new Date(period.first_heating).getTime() / 1000);
           
           const curveData = await env.DB.prepare(`
             SELECT 
