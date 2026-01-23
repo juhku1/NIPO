@@ -1,9 +1,11 @@
 name = "nipo"
-
-# Pages configuration for static site deployment
-pages_build_output_dir = "static"
+main = "worker.js"
+compatibility_date = "2024-01-01"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "telemetry-db"
 database_id = "12abb84c-8dc7-4895-a716-0076ac16c9e6"
+
+[site]
+bucket = "./static"
