@@ -486,7 +486,7 @@ export default {
   <title>Lämpöpumpun raportti</title>
   <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0'></script>
   <script src='https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0'></script>
-  <script src='https://cdn.plot.ly/plotly-2.27.0.min.js'></script>
+  <!-- <script src='https://cdn.plot.ly/plotly-2.27.0.min.js'></script> -->
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -672,12 +672,10 @@ export default {
 <body>
   <div class='container'>
     <h1>⚡ Lämpöpumpun optimointiraportti</h1>
-    
+    <div style='text-align:center; color:#667eea; font-size:1.1em; margin-bottom:18px;'>
+      ${merged.length > 0 ? `${merged.length} pistettä (${new Date(merged[0].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric'})} – ${new Date(merged[merged.length-1].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric', year: 'numeric'})})` : 'Ei dataa'}
+    </div>
     <div class='stats'>
-      <div class='stat-card compact' data-metric='datapoints'>
-        <div class='stat-label'>${merged.length > 0 ? new Date(merged[0].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric'}) + ' - ' + new Date(merged[merged.length-1].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric', year: 'numeric'}) : 'Ei dataa'}</div>
-        <div class='stat-value'>${merged.length} pistettä</div>
-      </div>
       <div class='stat-card combined' data-metric='combined'>
         <div class='stat-row'>
           <span class='stat-label'>Keskihinta:</span>
@@ -731,12 +729,6 @@ export default {
 
     <div class='grid-2'>
       <div>
-        <h2>🔵 Scatter: Hinta vs. Teho</h2>
-        <div class='chart-container'>
-          <canvas id='scatterChart'></canvas>
-        </div>
-      </div>
-      <div>
         <h2>🕐 Tuntikohtainen keskiteho</h2>
         <div class='chart-container'>
           <canvas id='hourlyChart'></canvas>
@@ -744,10 +736,7 @@ export default {
       </div>
     </div>
 
-    <h2>🎲 3D: Ulkolämpö × Hinta × Teho</h2>
-    <div class='chart-container'>
-      <div id='plot3d' style='height:500px;'></div>
-    </div>
+
 
     <div class='timestamp'>
       Raportti luotu: ${new Date().toLocaleString('fi-FI')}
@@ -759,7 +748,6 @@ export default {
       <span class='modal-close'>&times;</span>
       <h2 id='modalTitle' style='color:#667eea;margin-top:0;'></h2>
       <canvas id='modalCanvas' style='display:none;'></canvas>
-      <div id='modalPlot3d' style='display:none;height:calc(100% - 60px);'></div>
     </div>
   </div>
 
@@ -776,7 +764,6 @@ export default {
     // Modal-toiminnallisuus
     const modal = document.getElementById('chartModal');
     const modalCanvas = document.getElementById('modalCanvas');
-    const modalPlot3d = document.getElementById('modalPlot3d');
     const modalTitle = document.getElementById('modalTitle');
     const closeBtn = document.querySelector('.modal-close');
     let modalChart = null;
@@ -800,18 +787,9 @@ export default {
     function openChartModal(title, chartConfig) {
       modalTitle.textContent = title;
       modalCanvas.style.display = 'block';
-      modalPlot3d.style.display = 'none';
       modal.style.display = 'block';
       if (modalChart) modalChart.destroy();
       modalChart = new Chart(modalCanvas.getContext('2d'), chartConfig);
-    }
-
-    function openPlotModal(title, plotData, plotLayout) {
-      modalTitle.textContent = title;
-      modalCanvas.style.display = 'none';
-      modalPlot3d.style.display = 'block';
-      modal.style.display = 'block';
-      Plotly.newPlot('modalPlot3d', plotData, plotLayout);
     }
 
     // Stat-korttien klikkaus - näytä historiallinen kehitys
@@ -1125,29 +1103,7 @@ export default {
       openChartModal('Aikasarja: Teho ja hinta', timeSeriesConfig);
     };
 
-    // Scatter
-    const scatterConfig = {
-      type: 'scatter',
-      data: {
-        datasets: [{
-          label: 'Hinta vs. Teho',
-          data: ${JSON.stringify(scatterData)},
-          backgroundColor: 'rgba(102, 126, 234, 0.5)'
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { title: { display: true, text: 'Hinta (c/kWh)' }},
-          y: { title: { display: true, text: 'Teho (W)' }}
-        }
-      }
-    };
-    const scatterChart = new Chart(document.getElementById('scatterChart'), scatterConfig);
-    document.getElementById('scatterChart').parentElement.onclick = function() {
-      openChartModal('Scatter: Hinta vs. Teho', scatterConfig);
-    };
+
 
     // Tuntikohtainen
     const hourlyConfig = {
