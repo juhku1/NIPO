@@ -553,7 +553,7 @@ export default {
     // GET /cooldown-raportti - Cooldown-analyysiraportti
     if (url.pathname === '/cooldown-raportti' && request.method === 'GET') {
       try {
-        const limit = parseInt(url.searchParams.get('limit') || '200');
+        const limit = parseInt(url.searchParams.get('limit') || '1000');
         
         // Hae cooldown-data suoraan (ei fetch)
         const data = await getCooldownData(limit);
@@ -924,6 +924,90 @@ export default {
     @media (min-width: 768px) {
       .grid-2 { grid-template-columns: 1fr 1fr; }
     }
+    .info-btn {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border: none;
+      color: white;
+      font-size: 28px;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+      z-index: 999;
+      transition: all 0.3s;
+    }
+    .info-btn:hover {
+      transform: scale(1.1);
+      box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+    }
+    .info-modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.9);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    .info-modal.active {
+      display: flex;
+    }
+    .info-content {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid rgba(0, 217, 255, 0.3);
+      border-radius: 12px;
+      padding: 30px;
+      max-width: 700px;
+      max-height: 90vh;
+      overflow-y: auto;
+      color: #ffffff;
+      position: relative;
+    }
+    .info-content h3 {
+      color: #00d9ff;
+      margin-top: 20px;
+      margin-bottom: 10px;
+      font-size: 1.2em;
+    }
+    .info-content h3:first-of-type {
+      margin-top: 0;
+    }
+    .info-content p, .info-content li {
+      color: #e0e0e0;
+      line-height: 1.6;
+      margin-bottom: 10px;
+    }
+    .info-content ul {
+      margin-left: 20px;
+    }
+    .info-content code {
+      background: rgba(102, 126, 234, 0.2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      color: #667eea;
+    }
+    .info-close {
+      position: absolute;
+      top: 15px;
+      right: 20px;
+      font-size: 32px;
+      color: #a0aec0;
+      cursor: pointer;
+      background: none;
+      border: none;
+      transition: color 0.2s;
+    }
+    .info-close:hover {
+      color: #00d9ff;
+    }
     .timestamp {
       text-align: center;
       color: #a0aec0;
@@ -1011,22 +1095,22 @@ export default {
 
     ${tempCurves.length > 0 ? `
     <h2>🌡️ Lämpötilakäyrät cooldown-jaksoista</h2>
-    <div style='background: rgba(255,255,255,0.05); padding: 20px; border-radius: 8px; margin-bottom: 20px;'>
-      <div style='display: flex; align-items: center; gap: 15px; margin-bottom: 15px;'>
-        <button id='playBtn' style='background: #667eea; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 1em;'>▶ Play</button>
-        <input type='range' id='daySlider' min='0' max='${tempCurves.length - 1}' value='0' style='flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.2); outline: none; cursor: pointer;'>
-        <span id='currentDay' style='min-width: 280px; color: #a0aec0; font-size: 0.95em;'>Päivä: ${tempCurves[0].date}, Ulkolämpö: ${tempCurves[0].outdoor_temp.toFixed(1)}°C</span>
-      </div>
-      <div style='color: #a0aec0; font-size: 0.85em; margin-top: 10px;'>
-        <strong>Värikoodaus:</strong> 
-        <span style='color: #0066ff'>■</span> Kylmä (&lt;-10°C) 
-        <span style='color: #66b3ff'>■</span> Viileä (-10...0°C) 
-        <span style='color: #ff9933'>■</span> Lämmin (0...+5°C) 
-        <span style='color: #ff0000'>■</span> Kuuma (&gt;+5°C)
-      </div>
-    </div>
     <div class='chart-container'>
-      <canvas id='tempCurvesChart'></canvas>
+      <div style='margin-bottom: 15px;'>
+        <div style='display: flex; align-items: center; gap: 15px; margin-bottom: 15px;'>
+          <button id='playBtn' style='background: #667eea; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 1em;'>▶ Play</button>
+          <input type='range' id='daySlider' min='0' max='${tempCurves.length - 1}' value='0' style='flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.2); outline: none; cursor: pointer;'>
+          <span id='currentDay' style='min-width: 280px; color: #a0aec0; font-size: 0.95em;'>Päivä: ${tempCurves[0].date}, Ulkolämpö: ${tempCurves[0].outdoor_temp.toFixed(1)}°C</span>
+        </div>
+        <div style='color: #a0aec0; font-size: 0.85em;'>
+          <strong>Värikoodaus:</strong> 
+          <span style='color: #0066ff'>■</span> Kylmä (&lt;-10°C) 
+          <span style='color: #66b3ff'>■</span> Viileä (-10...0°C) 
+          <span style='color: #ff9933'>■</span> Lämmin (0...+5°C) 
+          <span style='color: #ff0000'>■</span> Kuuma (&gt;+5°C)
+        </div>
+      </div>
+      <canvas id='tempCurvesChart' style='max-height: 520px !important;'></canvas>
     </div>
     ` : ''}
 
@@ -1235,9 +1319,7 @@ export default {
         });
       }
 
-      // Lisää click-handler modaliin
-      document.getElementById('tempCurvesChart').addEventListener('click', () => openChartModal('tempCurvesChart'));
-      document.getElementById('tempCurvesChart').style.cursor = 'pointer';
+      // Ei modal-click handleria - slider tarvitaan käyttöön
     }
   </script>
 
@@ -1246,6 +1328,69 @@ export default {
     <div class="modal-content">
       <button class="modal-close" onclick="closeChartModal()">&times;</button>
       <canvas id="modalCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- Info button -->
+  <button class="info-btn" onclick="openInfoModal()" title="Käyttöohjeet">ℹ️</button>
+
+  <!-- Info modal -->
+  <div id="infoModal" class="info-modal">
+    <div class="info-content">
+      <button class="info-close" onclick="closeInfoModal()">&times;</button>
+      <h2 style="color: #00d9ff; margin-bottom: 20px;">📖 Cooldown-raportin käyttöohjeet</h2>
+      
+      <h3>📊 Mitä raportti näyttää?</h3>
+      <p>Tämä raportti analysoi lämpöpumpun <strong>cooldown-jaksoja</strong> - aikaa, jonka kompressori voi pysyä sammutettuna optimoidun lämmityksen jälkeen ennen kuin seuraava lämmitys on tarpeen.</p>
+      
+      <h3>📈 Graafit ja niiden lukeminen</h3>
+      <ul>
+        <li><strong>Ulkolämpötila vs Cooldown-kesto:</strong> Pisteparvi näyttää suoraan yhteyden. Mitä kylmempi ulkona, sitä pidempi cooldown (varaaja pysyy lämpimänä).</li>
+        <li><strong>Jäähtymisvauhti:</strong> Kuinka nopeasti varaajan lämpötila laskee eri ulkolämpötiloissa (°C/h).</li>
+        <li><strong>Lämpötilakäyrät:</strong> Yksittäisten päivien cooldown-jaksojen varaajan lämpötilan kehitys. Käytä slideria vertaillaksesi eri päiviä.</li>
+      </ul>
+      <p><em>💡 Vinkki: Klikkaa mitä tahansa graafia avataksesi sen koko näytön kokoisena!</em></p>
+      
+      <h3>🎚️ Slider-ohjaus</h3>
+      <p>Lämpötilakäyrät-graafissa voit:</p>
+      <ul>
+        <li><strong>Slider:</strong> Siirrä nuolia valitaksesi yksittäinen päivä korostettavaksi</li>
+        <li><strong>Play-nappi:</strong> Käynnistä automaattinen animaatio, joka käy kaikki päivät läpi</li>
+        <li>Korostettu käyrä näkyy paksummalla viivalla, muut katkoviivalla</li>
+      </ul>
+      
+      <h3>🔢 Tilastot ja mittarit</h3>
+      <ul>
+        <li><strong>Korrelaatio:</strong> Mittaa muuttujien välistä yhteyttä. -1 = vahva käänteinen yhteys (kylmempi → pidempi cooldown). Hyvä: |r| > 0.7</li>
+        <li><strong>R²:</strong> Mallin selitysaste (0-1). Kertoo kuinka hyvin malli ennustaa. Hyvä: > 0.7 eli 70%</li>
+        <li><strong>RMSE:</strong> Ennusteen keskimääräinen virhe minuuteissa. Mitä pienempi, sen parempi. Hyvä: < 15 min</li>
+      </ul>
+      
+      <h3>📐 Ennustemallin käyttö optimoinnissa</h3>
+      <p>Raportti laskee kaavan:</p>
+      <code>cooldown (min) = a × outdoor_temp + c</code>
+      
+      <p><strong>Miten käyttää ESP32-sovelluksessa?</strong></p>
+      <ul>
+        <li>Kopioi kaavan kertoimet (a ja c) ESP32:n koodiin</li>
+        <li>Laske ennustettu cooldown-aika: <code>float cooldown = a * outdoor_temp + c;</code></li>
+        <li><strong>Optimointiesimerkki:</strong> Jos seuraava kallis hintapiikki alkaa 70 min päästä ja ennustettu cooldown on 80 min → aloita lämmitys nyt, jotta cooldown osuu kalliiseen jaksoon!</li>
+        <li>Kaava päivittyy automaattisesti kun lisää dataa kertyy → mallin tarkkuus paranee</li>
+      </ul>
+      
+      <h3>⚙️ Lisäasetukset</h3>
+      <p>Voit muuttaa haettavien jaksojen määrää URL-parametrilla:</p>
+      <code>/cooldown-raportti?limit=2000</code>
+      <p>Oletuksena: 1000 viimeisintä jaksoa</p>
+      
+      <h3>🎨 Värikoodaus</h3>
+      <p>Lämpötilakäyrissä väri kertoo ulkolämpötilan:</p>
+      <ul>
+        <li>🔵 Sininen: Kylmä (< -10°C)</li>
+        <li>🔷 Vaaleansininen: Viileä (-10...0°C)</li>
+        <li>🟠 Oranssi: Lämmin (0...+5°C)</li>
+        <li>🔴 Punainen: Kuuma (> +5°C)</li>
+      </ul>
     </div>
   </div>
 
@@ -1307,6 +1452,27 @@ export default {
     // Close modal on backdrop click
     document.getElementById('chartModal').addEventListener('click', (e) => {
       if (e.target.id === 'chartModal') closeChartModal();
+    });
+
+    // Info modal functions
+    function openInfoModal() {
+      document.getElementById('infoModal').classList.add('active');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeInfoModal() {
+      document.getElementById('infoModal').classList.remove('active');
+      document.body.style.overflow = 'auto';
+    }
+
+    // Close info modal on ESC
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeInfoModal();
+    });
+
+    // Close info modal on backdrop click
+    document.getElementById('infoModal').addEventListener('click', (e) => {
+      if (e.target.id === 'infoModal') closeInfoModal();
     });
 
     // Add click handlers to all chart canvases
