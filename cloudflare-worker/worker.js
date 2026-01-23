@@ -12,6 +12,11 @@ export default {
       return new Response(null, { headers: corsHeaders });
     }
 
+    // Favicon handler
+    if (url.pathname === '/favicon.ico') {
+      return new Response(null, { status: 204 });
+    }
+
     // Yhteinen funktio cooldown-datan hakuun
     async function getCooldownData(limit = 100) {
       // Hae schedules (optimointijaksot)
@@ -1265,8 +1270,19 @@ export default {
         currentChartInstance.destroy();
       }
 
-      // Clone the chart config
-      const config = JSON.parse(JSON.stringify(sourceChart.config));
+      // Deep clone the chart config properly
+      const sourceConfig = sourceChart.config;
+      const config = {
+        type: sourceConfig.type,
+        data: {
+          labels: sourceConfig.data.labels ? [...sourceConfig.data.labels] : undefined,
+          datasets: sourceConfig.data.datasets.map(ds => ({
+            ...ds,
+            data: [...ds.data]
+          }))
+        },
+        options: JSON.parse(JSON.stringify(sourceConfig.options || {}))
+      };
       
       // Create new chart in modal
       currentChartInstance = new Chart(modalCanvas, config);
