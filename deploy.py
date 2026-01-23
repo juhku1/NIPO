@@ -62,6 +62,6 @@ shutil.rmtree(os.path.join(CLOUDFLARE_DIR, "static"), ignore_errors=True)
 shutil.copytree(os.path.join(WEBUI_DIR), os.path.join(CLOUDFLARE_DIR, "static"))
 
 print("[6/6] Deploying Cloudflare Worker...")
-run([wrangler_path, "deploy"], cwd=CLOUDFLARE_DIR)
+run(["npx", "wrangler", "deploy"], cwd=CLOUDFLARE_DIR)
 
 print("\n✓ Deployment complete. Web UI is now identical on ESP32 and Cloudflare.")
