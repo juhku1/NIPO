@@ -3553,6 +3553,24 @@ export default {
       }
     }
 
-    return new Response('Not found', { status: 404, headers: corsHeaders });
+    // Serve static files from /static directory
+    try {
+      // Import getAssetFromKV from kv-asset-handler
+      const { getAssetFromKV } = await import('@cloudflare/kv-asset-handler');
+      
+      return await getAssetFromKV(
+        {
+          request,
+          waitUntil(promise) { return promise; },
+        },
+        {
+          ASSET_NAMESPACE: env.__STATIC_CONTENT,
+          ASSET_MANIFEST: env.__STATIC_CONTENT_MANIFEST,
+        }
+      );
+    } catch (e) {
+      // If the asset is not found, return 404
+      return new Response('Not found', { status: 404, headers: corsHeaders });
+    }
   }
 };
