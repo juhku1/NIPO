@@ -727,19 +727,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
             xMax: now,
             borderColor: '#10b981',
             borderWidth: 3,
-            borderDash: [5, 5],
-            label: {
-                display: true,
-                content: `Nyt: ${(currentPrice.price * VAT).toFixed(2)} snt/kWh (sis. ALV)`,
-                position: 'end',
-                yAdjust: -10,
-                color: '#fff',
-                backgroundColor: '#10b981',
-                font: {
-                    size: 11,
-                    weight: 'bold'
-                }
-            }
+            borderDash: [5, 5]
         };
         
         // Add a point at current price
