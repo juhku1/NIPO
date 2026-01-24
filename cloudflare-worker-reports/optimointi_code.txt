@@ -1,0 +1,642 @@
+    if (url.pathname === '/raportti' && request.method === 'GET') {
+      try {
+        // Hae telemetria ja hinnat D1:stä (viimeiset 3 päivää)
+        const threeDaysAgo = Math.floor(Date.now() / 1000) - (3 * 24 * 60 * 60);
+        
+        // Yksinkertaistettu: hae kaikki tiedot samalla kyselyllä
+        const telemetrySql = `
+          SELECT timestamp, pwr, tep8, tep5 
+          FROM telemetry 
+          WHERE timestamp >= ? 
+          ORDER BY timestamp ASC
+        `;
+        const pricesSql = `SELECT timestamp, price FROM prices WHERE timestamp >= datetime('now', '-3 days') ORDER BY timestamp ASC`;
+
+        const telemetryRes = await env.DB.prepare(telemetrySql).bind(threeDaysAgo).all();
+        const pricesRes = await env.DB.prepare(pricesSql).all();
+
+        // Muodosta aikaleima → arvo -map
+        const telemetry = new Map();
+        for (const row of telemetryRes.results) {
+          if (row.pwr !== null) {
+            const timeMs = row.timestamp * 1000;
+            telemetry.set(timeMs, { 
+              power: row.pwr,
+              tep8: row.tep8,
+              tep5: row.tep5
+            });
+          }
+        }
+
+        const prices = new Map();
+        for (const row of pricesRes.results) {
+          const timeMs = new Date(row.timestamp).getTime();
+          prices.set(timeMs, row.price);
+        }
+
+        // Yhdistä data
+        const merged = [];
+        const priceTimestamps = Array.from(prices.keys()).sort((a,b) => a-b);
+        
+        for (const [timeMs, data] of telemetry) {
+          let closestPrice = null;
+          let minDiff = Infinity;
+          
+          for (const priceTimeMs of priceTimestamps) {
+            const diff = Math.abs(timeMs - priceTimeMs);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestPrice = prices.get(priceTimeMs);
+            }
+          }
+          
+          if (closestPrice !== null && minDiff < 3600000) {
+            const date = new Date(timeMs);
+            merged.push({ 
+              time: date.toISOString(), 
+              timeMs,
+              hour: date.getHours(),
+              power: data.power, 
+              price: closestPrice,
+              tep8: data.tep8,
+              tep5: data.tep5
+            });
+          }
+        }
+
+        // Laske hintakvintiili (5 ryhmää)
+        const priceValues = merged.map(m => m.price).sort((a, b) => a - b);
+        const quintiles = [];
+        for (let i = 1; i < 5; i++) {
+          const idx = Math.floor(i * priceValues.length / 5);
+          quintiles.push(priceValues[idx]);
+        }
+
+        // Ryhmittele kompressorin käyttö hintaviidenneksittäin
+        function getQuintile(price) {
+          for (let i = 0; i < quintiles.length; i++) {
+            if (price <= quintiles[i]) return i;
+          }
+          return 4;
+        }
+
+        const usageByQuintile = Array(5).fill(0);
+        const countByQuintile = Array(5).fill(0);
+        
+        for (const m of merged) {
+          const q = getQuintile(m.price);
+          usageByQuintile[q] += m.power;
+          countByQuintile[q] += 1;
+        }
+
+        const avgUsageByQuintile = usageByQuintile.map((sum, i) => 
+          countByQuintile[i] ? parseFloat((sum / countByQuintile[i]).toFixed(2)) : 0
+        );
+
+        // Yhteenvetotilastot
+        const totalPower = merged.reduce((sum, m) => sum + m.power, 0);
+        const avgPower = (totalPower / merged.length).toFixed(2);
+        const avgPrice = (merged.reduce((sum, m) => sum + m.price, 0) / merged.length).toFixed(2);
+
+        // Korrelaatio teho vs. hinta (Pearson)
+        const meanPower = totalPower / merged.length;
+        const meanPrice = merged.reduce((sum, m) => sum + m.price, 0) / merged.length;
+        let numerator = 0;
+        let denomPower = 0;
+        let denomPrice = 0;
+        for (const m of merged) {
+          numerator += (m.power - meanPower) * (m.price - meanPrice);
+          denomPower += (m.power - meanPower) ** 2;
+          denomPrice += (m.price - meanPrice) ** 2;
+        }
+        const correlation = numerator / Math.sqrt(denomPower * denomPrice);
+
+        // Säästölaskuri: todellinen vs. tasainen käyttö
+        const actualCost = merged.reduce((sum, m) => sum + (m.power * m.price / 100), 0);
+        const flatCost = totalPower * meanPrice / 100;
+        const savings = ((flatCost - actualCost) / flatCost * 100).toFixed(1);
+
+        // Lämpötilat
+        const tempsWithTep8 = merged.filter(m => m.tep8 !== null);
+        const tempsWithTep5 = merged.filter(m => m.tep5 !== null);
+        const avgTep8 = tempsWithTep8.length > 0 ? (tempsWithTep8.reduce((s, m) => s + m.tep8, 0) / tempsWithTep8.length).toFixed(1) : 'N/A';
+        const avgTep5 = tempsWithTep5.length > 0 ? (tempsWithTep5.reduce((s, m) => s + m.tep5, 0) / tempsWithTep5.length).toFixed(1) : 'N/A';
+
+        // Ongelma-analyysi
+        const expensiveFifth = usageByQuintile[4];
+        const expensivePercent = (expensiveFifth / totalPower * 100).toFixed(1);
+        const problems = [];
+        if (correlation > -0.3) problems.push(`Heikko negatiivinen korrelaatio (${correlation.toFixed(2)}). Optimointi ei toimi hyvin.`);
+        if (parseFloat(expensivePercent) > 20) problems.push(`${expensivePercent}% tehosta käytetään kalleimmassa viidenneksessä (pitäisi olla <20%).`);
+        if (parseFloat(savings) < 0) problems.push(`Ei säästöjä! Todellinen hinta on ${Math.abs(parseFloat(savings))}% korkeampi kuin tasainen käyttö.`);
+        if (tempsWithTep5.length > 0) {
+          const tep5Variance = tempsWithTep5.reduce((s, m) => s + (m.tep5 - avgTep5)**2, 0) / tempsWithTep5.length;
+          if (tep5Variance > 4) problems.push(`Sisälämpö vaihtelee paljon (varianssi: ${tep5Variance.toFixed(1)}). Mukavuus kärsii.`);
+        }
+
+        // Aikasarja-data
+        const timeSeriesLabels = merged.map(m => m.time);
+        const timeSeriesPower = merged.map(m => m.power);
+        const timeSeriesPrice = merged.map(m => m.price);
+
+        // Päiväkohtaiset metriikat historialliselle kehitykselle
+        const dailyMetrics = {};
+        for (const m of merged) {
+          const day = m.time.substring(0, 10); // YYYY-MM-DD
+          if (!dailyMetrics[day]) {
+            dailyMetrics[day] = { powers: [], prices: [], tep8s: [], tep5s: [] };
+          }
+          dailyMetrics[day].powers.push(m.power);
+          dailyMetrics[day].prices.push(m.price);
+          if (m.tep8 !== null) dailyMetrics[day].tep8s.push(m.tep8);
+          if (m.tep5 !== null) dailyMetrics[day].tep5s.push(m.tep5);
+        }
+
+        const days = Object.keys(dailyMetrics).sort();
+        const dailyAvgPower = days.map(day => {
+          const powers = dailyMetrics[day].powers;
+          return (powers.reduce((a,b) => a+b, 0) / powers.length).toFixed(2);
+        });
+        const dailyAvgPrice = days.map(day => {
+          const prices = dailyMetrics[day].prices;
+          return (prices.reduce((a,b) => a+b, 0) / prices.length).toFixed(2);
+        });
+        const dailyCorrelation = days.map(day => {
+          const powers = dailyMetrics[day].powers;
+          const prices = dailyMetrics[day].prices;
+          const meanP = powers.reduce((a,b) => a+b, 0) / powers.length;
+          const meanPr = prices.reduce((a,b) => a+b, 0) / prices.length;
+          let num = 0, denomP = 0, denomPr = 0;
+          for (let i = 0; i < powers.length; i++) {
+            num += (powers[i] - meanP) * (prices[i] - meanPr);
+            denomP += (powers[i] - meanP) ** 2;
+            denomPr += (prices[i] - meanPr) ** 2;
+          }
+          return (num / Math.sqrt(denomP * denomPr)).toFixed(2);
+        });
+        const dailySavings = days.map(day => {
+          const powers = dailyMetrics[day].powers;
+          const prices = dailyMetrics[day].prices;
+          const totalP = powers.reduce((a,b) => a+b, 0);
+          const meanPr = prices.reduce((a,b) => a+b, 0) / prices.length;
+          const actualCost = powers.reduce((s, p, i) => s + (p * prices[i] / 100), 0);
+          const flatCost = totalP * meanPr / 100;
+          return (((flatCost - actualCost) / flatCost * 100) || 0).toFixed(1);
+        });
+        const dailyTep8 = days.map(day => {
+          const temps = dailyMetrics[day].tep8s;
+          return temps.length > 0 ? (temps.reduce((a,b) => a+b, 0) / temps.length).toFixed(1) : null;
+        });
+        const dailyTep5 = days.map(day => {
+          const temps = dailyMetrics[day].tep5s;
+          return temps.length > 0 ? (temps.reduce((a,b) => a+b, 0) / temps.length).toFixed(1) : null;
+        });
+
+        // Scatter-data
+        const scatterData = merged.map(m => ({ x: m.price, y: m.power }));
+
+        // Tuntikohtainen heatmap
+        const hourlyData = Array(24).fill(0).map(() => []);
+        for (const m of merged) {
+          hourlyData[m.hour].push(m.power);
+        }
+        const hourlyAvg = hourlyData.map(powers => 
+          powers.length > 0 ? powers.reduce((a,b) => a+b, 0) / powers.length : 0
+        );
+
+        // 3D-data: [hinta, ulkolämpötila, keskiteho]
+        const tempPriceMap = {};
+        for (const m of merged) {
+          if (m.tep8 === null) continue;
+          const key = `${m.tep8.toFixed(1)}-${m.price.toFixed(1)}`;
+          if (!tempPriceMap[key]) tempPriceMap[key] = [];
+          tempPriceMap[key].push(m.power);
+        }
+        const data3D = Object.entries(tempPriceMap).map(([key, powers]) => {
+          const [temp, price] = key.split('-');
+          return {
+            temp: parseFloat(temp),
+            price: parseFloat(price),
+            power: powers.reduce((a,b) => a+b, 0) / powers.length
+          };
+        });
+
+
+        // Generoi HTML-raportti
+        const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset='utf-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1'>
+  <title>Lämpöpumpun raportti</title>
+  <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0'></script>
+  <script src='https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0'></script>
+  <script src='https://cdn.plot.ly/plotly-2.27.0.min.js'></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      background: rgba(255,255,255,0.95);
+      color: #333;
+      border-radius: 12px;
+      padding: 30px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+    }
+    h1 {
+      margin-top: 0;
+      color: #667eea;
+      text-align: center;
+      font-size: 2em;
+    }
+    h2 {
+      color: #667eea;
+      margin-top: 40px;
+      border-bottom: 2px solid #667eea;
+      padding-bottom: 10px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 15px;
+      margin: 30px 0;
+    }
+    .stat-card {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 20px;
+      border-radius: 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .stat-card.compact {
+      padding: 10px 15px;
+      min-height: auto;
+    }
+    .stat-card.compact .stat-value {
+      font-size: 1.3em;
+      margin: 5px 0;
+    }
+    .stat-card.compact .stat-label {
+      font-size: 0.75em;
+    }
+    .stat-card.combined {
+      text-align: left;
+      grid-column: span 2;
+    }
+    .stat-card.combined .stat-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 8px 0;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.2);
+    }
+    .stat-card.combined .stat-row:last-child {
+      border-bottom: none;
+    }
+    .stat-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    }
+    .stat-card.warning {
+      background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    }
+    .stat-card.success {
+      background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+    }
+    .stat-value {
+      font-size: 1.8em;
+      font-weight: bold;
+      margin: 10px 0;
+    }
+    .stat-label {
+      font-size: 0.85em;
+      opacity: 0.9;
+    }
+    .chart-container {
+      margin: 30px 0;
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    .problems {
+      background: #fff3cd;
+      border-left: 4px solid #ffc107;
+      padding: 15px;
+      margin: 20px 0;
+      border-radius: 4px;
+    }
+    .problems h3 {
+      margin-top: 0;
+      color: #856404;
+    }
+    .problems ul {
+      margin: 10px 0;
+      color: #856404;
+    }
+    .success-box {
+      background: #d4edda;
+      border-left: 4px solid #28a745;
+      padding: 15px;
+      margin: 20px 0;
+      border-radius: 4px;
+      color: #155724;
+    }
+    canvas {
+      max-height: 400px;
+    }
+    .timestamp {
+      text-align: center;
+      color: #888;
+      margin-top: 20px;
+      font-size: 0.9em;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 768px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .chart-container {
+      cursor: pointer;
+      transition: transform 0.2s;
+    }
+    .chart-container:hover {
+      transform: scale(1.02);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+    .modal {
+      display: none;
+      position: fixed;
+      z-index: 1000;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0,0,0,0.9);
+      overflow: auto;
+    }
+    .modal-content {
+      position: relative;
+      margin: 2% auto;
+      padding: 20px;
+      width: 95%;
+      height: 90%;
+      background: white;
+      border-radius: 8px;
+    }
+    .modal-close {
+      position: absolute;
+      right: 15px;
+      top: 10px;
+      color: #667eea;
+      font-size: 35px;
+      font-weight: bold;
+      cursor: pointer;
+      z-index: 1001;
+    }
+    .modal-close:hover {
+      color: #f5576c;
+    }
+    .modal canvas, .modal #modalPlot3d {
+      max-height: none !important;
+      height: calc(100% - 60px) !important;
+    }
+  </style>
+</head>
+<body>
+  <div class='container'>
+    <h1>⚡ Lämpöpumpun optimointiraportti</h1>
+    
+    <div class='stats'>
+      <div class='stat-card compact' data-metric='datapoints'>
+        <div class='stat-label'>${merged.length > 0 ? new Date(merged[0].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric'}) + ' - ' + new Date(merged[merged.length-1].timeMs).toLocaleDateString('fi-FI', {day: 'numeric', month: 'numeric', year: 'numeric'}) : 'Ei dataa'}</div>
+        <div class='stat-value'>${merged.length} pistettä</div>
+      </div>
+      <div class='stat-card combined' data-metric='combined'>
+        <div class='stat-row'>
+          <span class='stat-label'>Keskihinta:</span>
+          <span class='stat-value' style='font-size: 1.2em;'>${avgPrice} c/kWh</span>
+        </div>
+        <div class='stat-row'>
+          <span class='stat-label'>Keskiteho:</span>
+          <span class='stat-value' style='font-size: 1.2em;'>${avgPower}W</span>
+        </div>
+        <div class='stat-row'>
+          <span class='stat-label'>Ulkolämpö:</span>
+          <span class='stat-value' style='font-size: 1.2em;'>${avgTep8}°C</span>
+        </div>
+      </div>
+      <div class='stat-card ${parseFloat(correlation) < -0.3 ? 'success' : 'warning'}' data-metric='correlation'>
+        <div class='stat-label'>Korrelaatio (hinta ↔ teho)</div>
+        <div class='stat-value'>${correlation.toFixed(2)}</div>
+        <div class='stat-label'>${parseFloat(correlation) < -0.3 ? 'Hyvä!' : 'Heikko'}</div>
+      </div>
+      <div class='stat-card ${parseFloat(savings) > 0 ? 'success' : 'warning'}' data-metric='savings'>
+        <div class='stat-label'>Säästö vs tasainen käyttö</div>
+        <div class='stat-value'>${savings}%</div>
+      </div>
+      <div class='stat-card ${parseFloat(expensivePercent) < 20 ? 'success' : 'warning'}' data-metric='expensive'>
+        <div class='stat-label'>Käyttö kalleimmassa 20%:ssa</div>
+        <div class='stat-value'>${expensivePercent}%</div>
+      </div>
+    </div>
+
+    ${problems.length > 0 ? `
+    <div class='problems'>
+      <h3>⚠️ Havaitut ongelmat</h3>
+      <ul>
+        ${problems.map(p => `<li>${p}</li>`).join('')}
+      </ul>
+    </div>` : `
+    <div class='success-box'>
+      <h3>✅ Optimointi toimii hyvin!</h3>
+      <p>Ei merkittäviä ongelmia havaittu. Lämpöpumppu käyttäytyy optimaalisesti.</p>
+    </div>`}
+
+    <h2>📊 Aikasarja: Teho ja hinta</h2>
+    <div class='chart-container'>
+      <canvas id='timeSeriesChart'></canvas>
+    </div>
+
+    <h2>📈 Käyttö hintaviidenneksittäin</h2>
+    <div class='chart-container'>
+      <canvas id='quintileChart'></canvas>
+    </div>
+
+    <div class='grid-2'>
+      <div>
+        <h2>🔵 Scatter: Hinta vs. Teho</h2>
+        <div class='chart-container'>
+          <canvas id='scatterChart'></canvas>
+        </div>
+      </div>
+      <div>
+        <h2>🕐 Tuntikohtainen keskiteho</h2>
+        <div class='chart-container'>
+          <canvas id='hourlyChart'></canvas>
+        </div>
+      </div>
+    </div>
+
+    <h2>🎲 3D: Ulkolämpö × Hinta × Teho</h2>
+    <div class='chart-container'>
+      <div id='plot3d' style='height:500px;'></div>
+    </div>
+
+    <div class='timestamp'>
+      Raportti luotu: ${new Date().toLocaleString('fi-FI')}
+    </div>
+  </div>
+
+  <div id='chartModal' class='modal'>
+    <div class='modal-content'>
+      <span class='modal-close'>&times;</span>
+      <h2 id='modalTitle' style='color:#667eea;margin-top:0;'></h2>
+      <canvas id='modalCanvas' style='display:none;'></canvas>
+      <div id='modalPlot3d' style='display:none;height:calc(100% - 60px);'></div>
+    </div>
+  </div>
+
+  <script>
+    // Data
+    const days = ${JSON.stringify(days)};
+    const dailyAvgPower = ${JSON.stringify(dailyAvgPower)};
+    const dailyAvgPrice = ${JSON.stringify(dailyAvgPrice)};
+    const dailyCorrelation = ${JSON.stringify(dailyCorrelation)};
+    const dailySavings = ${JSON.stringify(dailySavings)};
+    const dailyTep8 = ${JSON.stringify(dailyTep8)};
+    const dailyTep5 = ${JSON.stringify(dailyTep5)};
+
+    // Modal-toiminnallisuus
+    const modal = document.getElementById('chartModal');
+    const modalCanvas = document.getElementById('modalCanvas');
+    const modalPlot3d = document.getElementById('modalPlot3d');
+    const modalTitle = document.getElementById('modalTitle');
+    const closeBtn = document.querySelector('.modal-close');
+    let modalChart = null;
+
+    closeBtn.onclick = function() {
+      modal.style.display = 'none';
+      if (modalChart) {
+        modalChart.destroy();
+        modalChart = null;
+      }
+      modalCanvas.style.display = 'none';
+      modalPlot3d.style.display = 'none';
+    };
+
+    window.onclick = function(event) {
+      if (event.target == modal) {
+        closeBtn.onclick();
+      }
+    };
+
+    function openChartModal(title, chartConfig) {
+      modalTitle.textContent = title;
+      modalCanvas.style.display = 'block';
+      modalPlot3d.style.display = 'none';
+      modal.style.display = 'block';
+      if (modalChart) modalChart.destroy();
+      modalChart = new Chart(modalCanvas.getContext('2d'), chartConfig);
+    }
+
+    function openPlotModal(title, plotData, plotLayout) {
+      modalTitle.textContent = title;
+      modalCanvas.style.display = 'none';
+      modalPlot3d.style.display = 'block';
+      modal.style.display = 'block';
+      Plotly.newPlot('modalPlot3d', plotData, plotLayout);
+    }
+
+    // Stat-korttien klikkaus - näytä historiallinen kehitys
+    document.querySelectorAll('.stat-card').forEach(card => {
+      card.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const metric = this.dataset.metric;
+        if (!metric) return;
+
+        let config, title;
+        switch(metric) {
+          case 'power':
+            title = 'Keskitehon kehitys';
+            config = {
+              type: 'line',
+              data: {
+                labels: days,
+                datasets: [{
+                  label: 'Keskiteho (W)',
+                  data: dailyAvgPower,
+                  borderColor: '#667eea',
+                  backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                  tension: 0.3,
+                  fill: true
+                }]
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                  y: { beginAtZero: true, title: { display: true, text: 'Teho (W)' }},
+                  x: { title: { display: true, text: 'Päivä' }}
+                }
+              }
+            };
+            break;
+          case 'price':
+            title = 'Keskihinnan kehitys';
+            config = {
+              type: 'line',
+              data: {
+                labels: days,
+                datasets: [{
+                  label: 'Keskihinta (c/kWh)',
+                  data: dailyAvgPrice,
+                  borderColor: '#f5576c',
+                  backgroundColor: 'rgba(245, 87, 108, 0.1)',
+                  tension: 0.3,
+                  fill: true
+                }]
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                  y: { beginAtZero: true, title: { display: true, text: 'Hinta (c/kWh)' }},
+                  x: { title: { display: true, text: 'Päivä' }}
+                }
+              }
+            };
+            break;
+          case 'correlation':
+            title = 'Korrelaation kehitys';
+            config = {
+              type: 'line',
+              data: {
+                labels: days,
+                datasets: [{
+                  label: 'Korrelaatio',
+                  data: dailyCorrelation,
+                  borderColor: '#764ba2',
+                  backgroundColor: 'rgba(118, 75, 162, 0.1)',
+                  tension: 0.3,
+                  fill: true
+                }]
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                  y: { 
+                    min: -1, 
+                    max: 1, 
