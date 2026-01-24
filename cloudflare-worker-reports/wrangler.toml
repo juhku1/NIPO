@@ -2,6 +2,7 @@ name = "nipo-reports"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 
+# D1 Database binding (sama kuin API-workerissa)
 [[d1_databases]]
 binding = "DB"
 database_name = "telemetry-db"

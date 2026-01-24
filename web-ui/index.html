@@ -270,15 +270,36 @@
                 <div class="section">
                     <h2 style="margin-bottom: 20px;">📊 Raportit</h2>
                     
+                    <!-- 
+                    RAPORTIT INTEGROINTI:
+                    
+                    Raportit on nyt erillisessä Cloudflare Workerissa:
+                    - URL: https://nipo-reports.juhku1.workers.dev
+                    - Sisältää: /raportti, /cooldown-raportti, /warmup-raportti
+                    
+                    ARKKITEHTUURI:
+                    1. API Worker (nipo): Telemetria, hinnat, schedules, frontend assets
+                    2. Reports Worker (nipo-reports): Kaikki raportit ja analyysi
+                    3. Molemmat käyttävät samaa D1-tietokantaa (telemetry-db)
+                    
+                    TOIMINTA:
+                    - Klikkaus avaa iframe-modalin täysikokoisena
+                    - Raportti ladataan erillisestä workerista
+                    - Raportit ovat itsenäisiä HTML-sivuja (ei riippuvuuksia frontendiin)
+                    -->
+                    
                     <div class="reports-buttons">
+                        <!-- Päävalikko - näyttää cooldown & warmup -linkit -->
                         <button class="report-btn" onclick="openReport('https://nipo-reports.juhku1.workers.dev/raportti', 'Yleisraportti')">
                             📊 Yleisraportti
                         </button>
                         
+                        <!-- Cooldown-analyysi - jäähdytysjaksojen kesto ja tehokkuus -->
                         <button class="report-btn" onclick="openReport('https://nipo-reports.juhku1.workers.dev/cooldown-raportti', 'Cooldown-raportti')">
                             ❄️ Cooldown-raportti
                         </button>
                         
+                        <!-- Warmup-analyysi - lämmitysjaksojen kesto ja energiankulutus -->
                         <button class="report-btn" onclick="openReport('https://nipo-reports.juhku1.workers.dev/warmup-raportti', 'Warmup-raportti')">
                             🔥 Warmup-raportti
                         </button>
