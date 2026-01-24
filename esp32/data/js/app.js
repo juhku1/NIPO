@@ -7,7 +7,9 @@ let historyChart = null;
 let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
+let currentPowerData = []; // Store power data for price chart
 let priceDate = new Date(); // Current date for price chart
+let showPowerAvg = false; // Toggle for power average display
 
 // Job step status tracking
 let jobStepStatus = {
@@ -493,6 +495,87 @@ function updateConnectionStatus() {
     }
 }
 
+// Fetch power telemetry data for the price date
+async function fetchPowerData() {
+    try {
+        const year = priceDate.getFullYear();
+        const month = String(priceDate.getMonth() + 1).padStart(2, '0');
+        const day = String(priceDate.getDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
+        
+        console.log('[POWER] Fetching power data for', dateStr);
+        
+        // Fetch telemetry for the selected date
+        const response = await fetch(`${HISTORY_API_BASE}/telemetry?limit=10000`);
+        const data = await response.json();
+        
+        if (data.entries && data.entries.length > 0) {
+            // Filter entries for the selected date
+            const startOfDay = new Date(priceDate);
+            startOfDay.setHours(0, 0, 0, 0);
+            const endOfDay = new Date(priceDate);
+            endOfDay.setHours(23, 59, 59, 999);
+            
+            const startTimestamp = Math.floor(startOfDay.getTime() / 1000);
+            const endTimestamp = Math.floor(endOfDay.getTime() / 1000);
+            
+            const filteredEntries = data.entries.filter(e => 
+                e.timestamp >= startTimestamp && e.timestamp <= endTimestamp
+            );
+            
+            // Extract power data with timestamps
+            currentPowerData = filteredEntries
+                .map(e => ({
+                    timestamp: new Date(e.timestamp * 1000),
+                    power: e.pwr !== null && e.pwr !== undefined ? e.pwr : null
+                }))
+                .filter(e => e.power !== null)
+                .sort((a, b) => a.timestamp - b.timestamp);
+            
+            console.log('[POWER] Found', currentPowerData.length, 'power readings');
+            
+            // Re-render price chart with power data
+            if (currentPrices.length > 0) {
+                renderPriceChart(currentPrices);
+            }
+        } else {
+            currentPowerData = [];
+        }
+    } catch (error) {
+        console.error('[POWER] Fetch error:', error);
+        currentPowerData = [];
+    }
+}
+
+// Calculate rolling average for power data
+function calculateRollingAverage(powerData, windowHours = 1) {
+    if (powerData.length === 0) return [];
+    
+    const windowMs = windowHours * 60 * 60 * 1000;
+    const result = [];
+    
+    for (let i = 0; i < powerData.length; i++) {
+        const currentTime = powerData[i].timestamp.getTime();
+        const windowStart = currentTime - windowMs;
+        
+        // Find all points within the window
+        const windowPoints = powerData.filter(p => {
+            const t = p.timestamp.getTime();
+            return t > windowStart && t <= currentTime;
+        });
+        
+        if (windowPoints.length > 0) {
+            const avg = windowPoints.reduce((sum, p) => sum + p.power, 0) / windowPoints.length;
+            result.push({
+                timestamp: powerData[i].timestamp,
+                power: avg
+            });
+        }
+    }
+    
+    return result;
+}
+
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
@@ -525,9 +608,12 @@ async function fetchPrices() {
         if (data.prices && data.prices.length > 0) {
             currentPrices = data.prices;
             renderPriceChart(data.prices);
+            // Fetch power data for the same date
+            fetchPowerData();
         } else {
             // No data for this date
             currentPrices = [];
+            currentPowerData = [];
             if (priceChart) priceChart.destroy();
             const canvas = document.getElementById('price-chart');
             if (canvas) canvas.style.display = 'none';
@@ -668,19 +754,49 @@ function renderPriceChartWithSchedules(prices, schedules) {
         };
     }
     
+    // Build datasets array
+    const datasets = [{
+        label: 'Sähkön hinta (sis. ALV 25.5%)',
+        data: values,
+        borderColor: '#00d9ff',
+        backgroundColor: 'rgba(0, 217, 255, 0.1)',
+        borderWidth: 2,
+        fill: true,
+        tension: 0.3,
+        yAxisID: 'y'
+    }];
+    
+    // Add power average dataset if enabled
+    if (showPowerAvg && currentPowerData.length > 0) {
+        const avgData = calculateRollingAverage(currentPowerData, 1);
+        
+        // Match power data to price chart timestamps
+        const powerValues = labels.map(timestamp => {
+            const nearestPoint = avgData.find(p => {
+                const diff = Math.abs(p.timestamp - timestamp);
+                return diff < 30 * 60 * 1000; // Within 30 minutes
+            });
+            return nearestPoint ? nearestPoint.power : null;
+        });
+        
+        datasets.push({
+            label: 'Tehon keskiarvo (1h)',
+            data: powerValues,
+            borderColor: '#eab308',
+            backgroundColor: 'rgba(234, 179, 8, 0.1)',
+            borderWidth: 2,
+            borderDash: [5, 5],
+            fill: false,
+            tension: 0.3,
+            yAxisID: 'y1'
+        });
+    }
+    
     priceChart = new Chart(ctx, {
         type: 'line',
         data: {
             labels: labels,
-            datasets: [{
-                label: 'Sähkön hinta (sis. ALV 25.5%)',
-                data: values,
-                borderColor: '#00d9ff',
-                backgroundColor: 'rgba(0, 217, 255, 0.1)',
-                borderWidth: 2,
-                fill: true,
-                tension: 0.3
-            }]
+            datasets: datasets
         },
         options: {
             responsive: true,
@@ -727,6 +843,24 @@ function renderPriceChartWithSchedules(prices, schedules) {
                     title: {
                         display: true,
                         text: 'snt/kWh (sis. ALV)',
+                        color: '#fff'
+                    }
+                },
+                y1: {
+                    type: 'linear',
+                    display: showPowerAvg && currentPowerData.length > 0,
+                    position: 'right',
+                    min: 0,
+                    max: 100,
+                    grid: {
+                        drawOnChartArea: false
+                    },
+                    ticks: {
+                        color: '#fff'
+                    },
+                    title: {
+                        display: true,
+                        text: 'Teho (%)',
                         color: '#fff'
                     }
                 }
@@ -1265,6 +1399,15 @@ async function initDashboard() {
     document.getElementById('hide-zeros')?.addEventListener('change', () => {
         savePreferences();
         fetchTelemetryHistory(currentTimeRange);
+    });
+    
+    // Power average toggle
+    document.getElementById('show-power-avg')?.addEventListener('change', (e) => {
+        showPowerAvg = e.target.checked;
+        console.log('[POWER] Toggle power average:', showPowerAvg);
+        if (currentPrices.length > 0) {
+            renderPriceChart(currentPrices);
+        }
     });
     
     // Landscape controls toggle
@@ -1852,5 +1995,6 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
+
 
 
