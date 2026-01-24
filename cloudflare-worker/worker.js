@@ -1,3 +1,5 @@
+import { getAssetFromKV } from '@cloudflare/kv-asset-handler';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -3555,9 +3557,6 @@ export default {
 
     // Serve static files from /static directory
     try {
-      // Import getAssetFromKV from kv-asset-handler
-      const { getAssetFromKV } = await import('@cloudflare/kv-asset-handler');
-      
       return await getAssetFromKV(
         {
           request,
