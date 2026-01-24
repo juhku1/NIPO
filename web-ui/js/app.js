@@ -784,8 +784,10 @@ function renderPriceChartWithSchedules(prices, schedules) {
             data: powerValues,
             borderColor: '#eab308',
             backgroundColor: 'rgba(234, 179, 8, 0.1)',
-            borderWidth: 2,
-            borderDash: [5, 5],
+            borderWidth: 3,
+            borderDash: [8, 4],
+            pointRadius: 0,
+            pointHoverRadius: 6,
             fill: false,
             tension: 0.3,
             yAxisID: 'y1'
