@@ -104,6 +104,131 @@ export default {
       return cooldownEvents;
     }
 
+    // Funktio warmup-datan hakuun
+    async function getWarmupData(limit = 100) {
+      // Hae schedules - HUOM: lämmitys alkaa schedule.end:stä (alennusjakson päättyminen)
+      const schedules = await env.DB.prepare(`
+        SELECT id, date, start, end, duration_hours, avg_price
+        FROM schedules
+        ORDER BY start DESC
+        LIMIT 500
+      `).all();
+      
+      if (!schedules.results || schedules.results.length === 0) {
+        console.log('No schedules found');
+        return [];
+      }
+
+      const warmupEvents = [];
+
+      // Jokaiselle jaksolle
+      for (const schedule of schedules.results) {
+        // Warmup alkaa kun optimoitu jakso päättyy (schedule.end) ja setpoint nousee
+        const warmupStartTime = new Date(schedule.end).getTime() / 1000;
+        // Haetaan max 8h dataa eteenpäin
+        const searchEndTime = warmupStartTime + (8 * 3600);
+        
+        // Hae telemetria warmup-jakson aikana
+        const telemetry = await env.DB.prepare(`
+          SELECT timestamp, pwr, tep8, tep2, tep9
+          FROM telemetry
+          WHERE timestamp >= ? AND timestamp <= ?
+          AND tep2 IS NOT NULL AND tep9 IS NOT NULL
+          ORDER BY timestamp ASC
+        `).bind(warmupStartTime, searchEndTime).all();
+        
+        if (!telemetry.results || telemetry.results.length < 5) {
+          continue;
+        }
+        
+        // Aloituslämpötila ja setpoint
+        const startTemp = telemetry.results[0].tep2;
+        const startSetpoint = telemetry.results[0].tep9;
+        
+        // Validoi että tep9 todella nousee (vähintään 3°C rappu)
+        const maxSetpoint = Math.max(...telemetry.results.map(t => t.tep9));
+        const setpointRise = maxSetpoint - startSetpoint;
+        if (setpointRise < 3) {
+          console.log(`Skipping: setpoint rise only ${setpointRise.toFixed(1)}°C, need ≥3°C`);
+          continue;
+        }
+        
+        // Etsi warmup-jakson loppu: kun tep9 laskee merkittävästi (>2°C)
+        // = uusi optimointijakso alkaa tai normaali käyttö palaa
+        let warmupEndIndex = telemetry.results.length - 1;
+        let foundSetpointDrop = false;
+        
+        for (let i = 1; i < telemetry.results.length; i++) {
+          // Jos setpoint laskee > 2°C, warmup päättyy
+          if (telemetry.results[i].tep9 < startSetpoint - 2) {
+            warmupEndIndex = i - 1; // Edellinen piste oli vielä warmupissa
+            foundSetpointDrop = true;
+            break;
+          }
+        }
+        
+        // Jos setpoint ei laske, käytä hetkeä kun lämpötila on korkeimmillaan
+        if (!foundSetpointDrop) {
+          let maxTemp = startTemp;
+          telemetry.results.forEach((t, idx) => {
+            if (t.tep2 > maxTemp) {
+              maxTemp = t.tep2;
+              warmupEndIndex = idx;
+            }
+          });
+        }
+        
+        const firstHeating = telemetry.results[0];
+        const lastHeating = telemetry.results[warmupEndIndex];
+        
+        // Lämmityksen kesto
+        const warmupSeconds = lastHeating.timestamp - firstHeating.timestamp;
+        const warmupHours = warmupSeconds / 3600;
+        const warmupMinutes = warmupSeconds / 60;
+        
+        // Rajaus: vähintään 10 minuuttia
+        if (warmupMinutes < 10) {
+          continue;
+        }
+        
+        // Lämpötilan nousu (startTemp jo määritelty aiemmin rivillä 145)
+        const endTemp = lastHeating.tep2;
+        const tempRise = startTemp && endTemp ? endTemp - startTemp : null;
+        
+        // Lämmitysnopeus (°C/h)
+        const warmupRate = tempRise && warmupHours > 0
+          ? tempRise / warmupHours
+          : null;
+        
+        // Keskiteho jakson aikana (lämmitys = pwr > 50W)
+        const avgPower = telemetry.results
+          .filter(t => t.pwr > 50)
+          .reduce((sum, t) => sum + t.pwr, 0) / 
+          telemetry.results.filter(t => t.pwr > 50).length;
+        
+        warmupEvents.push({
+          schedule_id: schedule.id,
+          period_start: schedule.start,
+          period_end: schedule.end,
+          heating_start: new Date(firstHeating.timestamp * 1000).toISOString(),
+          heating_end: new Date(lastHeating.timestamp * 1000).toISOString(),
+          warmup_duration_h: parseFloat(warmupHours.toFixed(2)),
+          outdoor_temp: firstHeating.tep8,
+          storage_temp_start: startTemp,
+          storage_temp_end: endTemp,
+          temp_rise: tempRise ? parseFloat(tempRise.toFixed(2)) : null,
+          warmup_rate_c_per_h: warmupRate ? parseFloat(warmupRate.toFixed(2)) : null,
+          avg_power: avgPower ? parseFloat(avgPower.toFixed(0)) : null,
+          avg_price: schedule.avg_price,
+          duration_hours: schedule.duration_hours
+        });
+        
+        if (warmupEvents.length >= limit) break;
+      }
+
+      return warmupEvents;
+    }
+
     // POST /api/write - ESP32 sends telemetry data
     if (url.pathname === '/api/write' && request.method === 'POST') {
       try {
@@ -1481,6 +1606,867 @@ export default {
       if (chartElement) {
         chartElement.addEventListener('click', () => openChartModal(chartId));
         chartElement.style.cursor = 'pointer';
+      }
+    });
+  </script>
+</body>
+</html>`;
+
+        return new Response(html, {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+
+      } catch (error) {
+        return new Response('Error: ' + error.message + '\n\n' + error.stack, { 
+          status: 500,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      }
+    }
+
+    // GET /warmup-raportti - Lämmitysanalyysi
+    if (url.pathname === '/warmup-raportti' && request.method === 'GET') {
+      try {
+        const limit = parseInt(url.searchParams.get('limit') || '1000');
+        
+        // Hae warmup-data
+        const data = await getWarmupData(limit);
+
+        if (data.length === 0) {
+          return new Response(`
+            <!DOCTYPE html>
+            <html><head><meta charset='utf-8'><title>Ei dataa</title></head>
+            <body style='font-family:sans-serif;text-align:center;padding:50px;'>
+              <h1>⚠️ Ei lämmitys-dataa saatavilla</h1>
+              <p>Odota että optimoituja jaksoja on suoritettu ja dataa kerätty.</p>
+              <p><a href='/'>Palaa etusivulle</a></p>
+            </body></html>
+          `, {
+            headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+
+        // Tilastot
+        const warmupTimes = data.map(d => d.warmup_duration_h * 60).filter(v => v != null);
+        const outdoorTemps = data.map(d => d.outdoor_temp).filter(v => v != null);
+        const startTemps = data.map(d => d.storage_temp_start).filter(v => v != null);
+        const tempRises = data.map(d => d.temp_rise).filter(v => v != null);
+        const warmupRates = data.map(d => d.warmup_rate_c_per_h).filter(v => v != null);
+        const powers = data.map(d => d.avg_power).filter(v => v != null);
+
+        const avgWarmup = (warmupTimes.reduce((a, b) => a + b, 0) / warmupTimes.length).toFixed(1);
+        const minWarmup = Math.min(...warmupTimes).toFixed(1);
+        const maxWarmup = Math.max(...warmupTimes).toFixed(1);
+        const avgOutdoor = (outdoorTemps.reduce((a, b) => a + b, 0) / outdoorTemps.length).toFixed(1);
+        const avgTempRise = tempRises.length > 0 
+          ? (tempRises.reduce((a, b) => a + b, 0) / tempRises.length).toFixed(1)
+          : 'N/A';
+        const avgWarmupRate = warmupRates.length > 0 
+          ? (warmupRates.reduce((a, b) => a + b, 0) / warmupRates.length).toFixed(2)
+          : 'N/A';
+        const avgPower = powers.length > 0
+          ? (powers.reduce((a, b) => a + b, 0) / powers.length).toFixed(0)
+          : 'N/A';
+
+        // Korrelaatiot (Pearson)
+        function correlation(x, y) {
+          const n = Math.min(x.length, y.length);
+          if (n === 0) return 0;
+          const meanX = x.reduce((a, b) => a + b, 0) / n;
+          const meanY = y.reduce((a, b) => a + b, 0) / n;
+          let num = 0, denomX = 0, denomY = 0;
+          for (let i = 0; i < n; i++) {
+            num += (x[i] - meanX) * (y[i] - meanY);
+            denomX += (x[i] - meanX) ** 2;
+            denomY += (y[i] - meanY) ** 2;
+          }
+          return denomX === 0 || denomY === 0 ? 0 : num / Math.sqrt(denomX * denomY);
+        }
+
+        const corrOutdoorWarmup = correlation(outdoorTemps, warmupTimes);
+        const corrPowerRate = correlation(powers, warmupRates);
+
+        // Lineaarinen regressio
+        function linearRegression(y, x) {
+          const validData = [];
+          for (let i = 0; i < Math.min(y.length, x.length); i++) {
+            if (!isNaN(y[i]) && !isNaN(x[i]) && y[i] != null && x[i] != null) {
+              validData.push({ y: y[i], x: x[i] });
+            }
+          }
+          
+          const n = validData.length;
+          if (n < 2) return { a: '0.000', c: '0.0', r2: '0.000', rmse: '0.0' };
+
+          const meanY = validData.reduce((sum, d) => sum + d.y, 0) / n;
+          const meanX = validData.reduce((sum, d) => sum + d.x, 0) / n;
+
+          let sumXY = 0, sumXX = 0;
+          for (let i = 0; i < n; i++) {
+            sumXY += (validData[i].x - meanX) * (validData[i].y - meanY);
+            sumXX += (validData[i].x - meanX) ** 2;
+          }
+          const a = sumXX === 0 ? 0 : sumXY / sumXX;
+          const c = meanY - a * meanX;
+
+          // R² ja RMSE
+          let ssRes = 0, ssTot = 0;
+          for (let i = 0; i < n; i++) {
+            const predicted = a * validData[i].x + c;
+            ssRes += (validData[i].y - predicted) ** 2;
+            ssTot += (validData[i].y - meanY) ** 2;
+          }
+          const r2 = ssTot === 0 ? 0 : 1 - (ssRes / ssTot);
+          const rmse = Math.sqrt(ssRes / n);
+
+          return { a: a.toFixed(3), c: c.toFixed(1), r2: r2.toFixed(3), rmse: rmse.toFixed(1) };
+        }
+
+        const regression = linearRegression(warmupTimes, outdoorTemps);
+
+        // Ongelma-analyysi
+        const problems = [];
+        if (data.length < 10) problems.push(`Vain ${data.length} datapistettä. Kerää vähintään 20 pistettä luotettavaa analyysiä varten.`);
+        if (Math.abs(corrOutdoorWarmup) < 0.3) problems.push(`Heikko korrelaatio ulkolämpötilan kanssa (${corrOutdoorWarmup.toFixed(2)}). Mallin tarkkuus voi kärsiä.`);
+        if (parseFloat(regression.r2) < 0.5) problems.push(`Matala R² (${regression.r2}). Mallin selitysaste alle 50%.`);
+        if (parseFloat(regression.rmse) > 20) problems.push(`Suuri RMSE (${regression.rmse} min). Ennusteen tarkkuus ±${regression.rmse} minuuttia.`);
+        if (warmupRates.length === 0) problems.push(`Varaajan lämpötilatietoa (tep2) ei saatavilla. Lämmitysnopeus-analyysi ei ole käytettävissä.`);
+
+        // Ryhmittele päivittäin
+        const dailyData = {};
+        for (const d of data) {
+          const day = d.period_start.substring(0, 10);
+          if (!dailyData[day]) dailyData[day] = [];
+          dailyData[day].push(d.warmup_duration_h * 60);
+        }
+        const days = Object.keys(dailyData).sort();
+        const dailyAvgs = days.map(day => 
+          (dailyData[day].reduce((a, b) => a + b, 0) / dailyData[day].length).toFixed(1)
+        );
+
+        // Hae yksityiskohtainen lämpötiladata jokaiselle lämmitykselle
+        const tempCurves = [];
+        for (const period of data.slice(0, Math.min(30, data.length))) {
+          if (!period.heating_start || !period.heating_end) continue;
+          
+          // Aloita 30 min ennen warmup-jaksoa, jotta tep9:n nousu näkyy
+          const preStartTime = 30 * 60; // 30 min sekunteina
+          const startTs = Math.floor(new Date(period.heating_start).getTime() / 1000) - preStartTime;
+          const endTs = Math.floor(new Date(period.heating_end).getTime() / 1000);
+          const referenceTs = Math.floor(new Date(period.heating_start).getTime() / 1000); // Nolla-hetki
+          
+          const curveData = await env.DB.prepare(`
+            SELECT 
+              timestamp - ? AS elapsed_seconds,
+              tep2 AS storage_temp,
+              tep9 AS setpoint
+            FROM telemetry
+            WHERE timestamp BETWEEN ? AND ?
+              AND tep2 IS NOT NULL
+            ORDER BY timestamp
+          `).bind(referenceTs, startTs, endTs).all();
+
+          if (curveData.results && curveData.results.length > 0) {
+            tempCurves.push({
+              date: period.period_start.substring(0, 10),
+              outdoor_temp: period.outdoor_temp || 0,
+              warmup_duration: period.warmup_duration_h * 60,
+              curve: curveData.results.map(r => ({
+                x: Math.round(r.elapsed_seconds / 60), // sekunnit -> minuutit
+                y: parseFloat(r.storage_temp)
+              })),
+              setpointCurve: curveData.results.map(r => ({
+                x: Math.round(r.elapsed_seconds / 60),
+                y: r.setpoint != null ? parseFloat(r.setpoint) : null
+              })).filter(p => p.y != null) // Poista null-arvot
+            });
+          }
+        }
+
+        // HTML-raportti
+        const html = `<!DOCTYPE html>
+<html lang='fi'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>🔥 Lämmitysraportti - Warmup-analyysi</title>
+  <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js'></script>
+  <script src='https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js'></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #e0e0e0;
+      padding: 20px;
+      min-height: 100vh;
+    }
+    .container { 
+      max-width: 1400px; 
+      margin: 0 auto; 
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid rgba(0, 217, 255, 0.2);
+      border-radius: 16px; 
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5); 
+      padding: 40px; 
+    }
+    h1 { 
+      color: #00d9ff; 
+      margin-bottom: 10px; 
+      font-size: 2.5em; 
+      text-align: center;
+      text-shadow: 0 0 20px rgba(0, 217, 255, 0.5);
+    }
+    .subtitle { 
+      text-align: center; 
+      color: #a0aec0; 
+      margin-bottom: 30px; 
+      font-size: 1.1em; 
+    }
+    .info-btn { 
+      position: fixed; top: 20px; right: 20px; width: 50px; height: 50px; 
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white; border: none; border-radius: 50%; 
+      font-size: 24px; cursor: pointer; 
+      box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+      z-index: 1000; transition: all 0.3s;
+    }
+    .info-btn:hover { transform: scale(1.1); box-shadow: 0 8px 30px rgba(102, 126, 234, 0.8); }
+    .problems { 
+      background: rgba(255, 193, 7, 0.15);
+      border-left: 4px solid #ffc107; 
+      padding: 20px; 
+      margin: 25px 0; 
+      border-radius: 8px; 
+    }
+    .problems h3 { margin: 0 0 12px 0; color: #ffc107; }
+    .problems ul { margin: 10px 0 0 20px; color: #e0e0e0; line-height: 1.8; }
+    .stats { 
+      display: grid; 
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+      gap: 20px; 
+      margin: 30px 0; 
+    }
+    .stat-card { 
+      background: linear-gradient(135deg, rgba(102, 126, 234, 0.2) 0%, rgba(118, 75, 162, 0.2) 100%);
+      border: 1px solid rgba(102, 126, 234, 0.3);
+      padding: 20px; 
+      border-radius: 12px; 
+      text-align: center;
+      transition: all 0.3s;
+    }
+    .stat-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
+      border-color: rgba(102, 126, 234, 0.6);
+    }
+    .stat-label { font-size: 0.9em; color: #a0aec0; margin-bottom: 8px; }
+    .stat-value { font-size: 2em; font-weight: bold; color: #00d9ff; margin: 10px 0; }
+    .stat-sub { font-size: 0.85em; color: #718096; margin-top: 5px; }
+    .chart-container { 
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid rgba(102, 126, 234, 0.3);
+      padding: 30px; 
+      border-radius: 12px; 
+      margin: 30px 0; 
+      cursor: pointer; 
+      transition: all 0.3s; 
+    }
+    .chart-container:hover { 
+      transform: translateY(-5px); 
+      box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
+      border-color: rgba(102, 126, 234, 0.6);
+    }
+    .chart-container h2 { color: #00d9ff; margin-bottom: 20px; font-size: 1.5em; }
+    .chart-wrapper { position: relative; height: 400px; max-height: 400px; }
+    .temp-curves-wrapper { position: relative; height: 520px; }
+    canvas { max-height: 400px; cursor: pointer; transition: opacity 0.2s; }
+    canvas:hover { opacity: 0.9; }
+    .regression { 
+      background: rgba(59, 130, 246, 0.15);
+      border-left: 4px solid #3b82f6;
+      padding: 20px; 
+      border-radius: 12px; 
+      margin: 30px 0; 
+    }
+    .regression h3 { color: #60a5fa; margin-bottom: 15px; }
+    .regression .formula { 
+      font-family: 'Courier New', monospace; 
+      font-size: 1.2em; 
+      background: rgba(30, 41, 59, 0.6);
+      color: #00d9ff;
+      padding: 15px; 
+      border-radius: 8px; 
+      margin: 15px 0; 
+      text-align: center; 
+    }
+    .regression .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 15px; }
+    .regression .metric { 
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid rgba(102, 126, 234, 0.2);
+      padding: 15px; 
+      border-radius: 8px; 
+      text-align: center; 
+    }
+    .regression .metric .label { font-size: 0.9em; color: #a0aec0; }
+    .regression .metric .value { font-size: 1.8em; font-weight: bold; color: #60a5fa; margin-top: 5px; }
+    .modal { 
+      display: none; 
+      position: fixed; 
+      top: 0; 
+      left: 0; 
+      width: 100%; 
+      height: 100%; 
+      background: rgba(0, 0, 0, 0.9); 
+      z-index: 1000; 
+      align-items: center; 
+      justify-content: center;
+      animation: fadeIn 0.2s;
+    }
+    .modal.active { display: flex; }
+    .modal-content { 
+      position: relative; 
+      width: 95%; 
+      height: 90%; 
+      max-width: 1400px;
+      background: #1e293b; 
+      border-radius: 12px; 
+      padding: 20px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    }
+    .modal-close { 
+      position: absolute; 
+      top: 10px; 
+      right: 15px; 
+      font-size: 32px; 
+      color: #a0aec0; 
+      cursor: pointer;
+      background: none;
+      border: none;
+      z-index: 1001;
+      transition: color 0.2s;
+    }
+    .modal-close:hover { color: #00d9ff; }
+    .modal canvas { max-height: calc(90vh - 80px) !important; cursor: default; }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .slider-container { 
+      margin-top: 20px; 
+      padding: 20px; 
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid rgba(102, 126, 234, 0.2);
+      border-radius: 8px; 
+    }
+    .slider-controls { display: flex; align-items: center; gap: 15px; margin-bottom: 15px; }
+    .slider-controls input[type='range'] { flex: 1; }
+    .play-btn { 
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white; 
+      border: none; 
+      padding: 10px 20px; 
+      border-radius: 8px; 
+      cursor: pointer; 
+      font-size: 1em;
+      transition: all 0.3s;
+    }
+    .play-btn:hover { transform: scale(1.05); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.6); }
+    .slider-label { font-weight: bold; color: #00d9ff; min-width: 200px; }
+    .info-modal .modal-content { overflow-y: auto; padding: 40px; }
+    .info-modal h2 { color: #764ba2; margin: 30px 0 15px 0; }
+    .info-modal h3 { color: #667eea; margin: 20px 0 10px 0; }
+    .info-modal p, .info-modal li { line-height: 1.6; margin-bottom: 10px; }
+    .info-modal code { background: #f5f5f5; padding: 2px 6px; border-radius: 4px; font-family: 'Courier New', monospace; }
+  </style>
+</head>
+<body>
+  <button class='info-btn' onclick='showInfo()'>ℹ️</button>
+  <div class='container'>
+    <h1>🔥 Lämmitysraportti</h1>
+    <p class='subtitle'>Varaajan lämmitysnopeus ja tehokkuusanalyysi</p>
+    
+    ${problems.length > 0 ? `
+    <div class='problems'>
+      <h3>⚠️ Havaitut ongelmat ja huomiot</h3>
+      <ul>
+        ${problems.map(p => `<li>${p}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+
+    <div class='stats'>
+      <div class='stat-box'>
+        <div class='label'>Keskimääräinen lämmitysaika</div>
+        <div class='value'>${avgWarmup}</div>
+        <div class='unit'>minuuttia</div>
+      </div>
+      <div class='stat-box'>
+        <div class='label'>Lyhin / Pisin</div>
+        <div class='value'>${minWarmup} / ${maxWarmup}</div>
+        <div class='unit'>minuuttia</div>
+      </div>
+      <div class='stat-box'>
+        <div class='label'>Lämpötilan nousu</div>
+        <div class='value'>${avgTempRise}</div>
+        <div class='unit'>°C keskimäärin</div>
+      </div>
+      <div class='stat-box'>
+        <div class='label'>Lämmitysnopeus</div>
+        <div class='value'>${avgWarmupRate}</div>
+        <div class='unit'>°C/h</div>
+      </div>
+      <div class='stat-box'>
+        <div class='label'>Keskimääräinen teho</div>
+        <div class='value'>${avgPower}</div>
+        <div class='unit'>W</div>
+      </div>
+      <div class='stat-box'>
+        <div class='label'>Ulkolämpötila</div>
+        <div class='value'>${avgOutdoor}</div>
+        <div class='unit'>°C keskimäärin</div>
+      </div>
+    </div>
+
+    <div class='regression'>
+      <h3>📈 Ennustemalli</h3>
+      <div class='formula'>lämmitysaika (min) = ${regression.a} × ulkolämpötila + ${regression.c}</div>
+      <p style='text-align:center; color:#666; margin-top:10px;'>
+        Esimerkki: -10°C ulkona → ${(parseFloat(regression.a) * -10 + parseFloat(regression.c)).toFixed(1)} min lämmitysaika
+      </p>
+      <div class='metrics'>
+        <div class='metric'>
+          <div class='label'>Korrelaatio</div>
+          <div class='value'>${corrOutdoorWarmup.toFixed(2)}</div>
+        </div>
+        <div class='metric'>
+          <div class='label'>R² (selitysaste)</div>
+          <div class='value'>${regression.r2}</div>
+        </div>
+        <div class='metric'>
+          <div class='label'>RMSE (tarkkuus)</div>
+          <div class='value'>±${regression.rmse} min</div>
+        </div>
+      </div>
+    </div>
+
+    <div class='chart-container' onclick='openModal("scatterChart")'>
+      <h2>📊 Ulkolämpötila vs. Lämmitysaika</h2>
+      <div class='chart-wrapper'>
+        <canvas id='scatterChart'></canvas>
+      </div>
+    </div>
+
+    ${warmupRates.length > 0 ? `
+    <div class='chart-container' onclick='openModal("rateChart")'>
+      <h2>⚡ Lämmitysnopeus lämpötilan mukaan</h2>
+      <div class='chart-wrapper'>
+        <canvas id='rateChart'></canvas>
+      </div>
+    </div>
+    ` : ''}
+
+    ${powers.length > 0 ? `
+    <div class='chart-container' onclick='openModal("powerChart")'>
+      <h2>🔌 Teho vs. Lämmitysnopeus</h2>
+      <div class='chart-wrapper'>
+        <canvas id='powerChart'></canvas>
+      </div>
+    </div>
+    ` : ''}
+
+    ${tempCurves.length > 0 ? `
+    <div class='chart-container'>
+      <h2>🌡️ Lämpötilakäyrät (${tempCurves.length} päivää)</h2>
+      <div class='temp-curves-wrapper'>
+        <canvas id='tempCurvesChart'></canvas>
+      </div>
+      <div class='slider-container'>
+        <div class='slider-controls'>
+          <button class='play-btn' onclick='togglePlay()'>▶️ Toista</button>
+          <input type='range' id='daySlider' min='0' max='${tempCurves.length - 1}' value='0' 
+                 oninput='updateTempCurve(parseInt(this.value))'>
+          <span class='slider-label' id='sliderLabel'>${tempCurves[0].date} (ulkona ${tempCurves[0].outdoor_temp.toFixed(1)}°C)</span>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
+  </div>
+
+  <div id='chartModal' class='modal' onclick='closeModal(event)'>
+    <span class='modal-close' onclick='closeModal(event)'>&times;</span>
+    <div class='modal-content' onclick='event.stopPropagation()'>
+      <canvas id='modalCanvas'></canvas>
+    </div>
+  </div>
+
+  <div id='infoModal' class='modal info-modal' onclick='closeInfoModal(event)'>
+    <span class='modal-close' onclick='closeInfoModal(event)'>&times;</span>
+    <div class='modal-content' onclick='event.stopPropagation()'>
+      <h1>ℹ️ Lämmitysraportin käyttöohje</h1>
+      
+      <h2>📊 Graafien tulkinta</h2>
+      <h3>Ulkolämpötila vs. Lämmitysaika</h3>
+      <p>Hajontakuvio näyttää kuinka ulkolämpötila vaikuttaa lämmitysaikaan. Yleensä kylmemmällä säällä lämmitys kestää pidempään, koska lämpöpumpun COP (lämpökerroin) heikkenee.</p>
+      
+      <h3>Lämmitysnopeus lämpötilan mukaan</h3>
+      <p>Tämä kaavio näyttää kuinka nopeasti varaaja lämpenee eri ulkolämpötiloissa. Yksikkö on °C/h (astetta celsiusta tunnissa).</p>
+      
+      <h3>Teho vs. Lämmitysnopeus</h3>
+      <p>Korrelaatio kompressorin tehon ja lämmitysnopeuden välillä. Suurempi teho johtaa nopeampaan lämpenemiseen.</p>
+      
+      <h2>🌡️ Lämpötilakäyrät</h2>
+      <p>Lämpötilakäyrät näyttävät varaajan lämpötilan (tep2) kehityksen lämmityksen aikana.</p>
+      <ul>
+        <li><strong>Slider:</strong> Liukusäätimellä voit vaihtaa päivää ja nähdä yksittäisen lämmitysjakson</li>
+        <li><strong>▶️ Toista:</strong> Animoi lämpötilakäyrät automaattisesti</li>
+        <li><strong>Värikoodaus:</strong> Viileä sininen (-10°C) → Lämmin punainen (+10°C)</li>
+        <li><strong>Klikkaa graafia:</strong> Avaa suurennettuna (paitsi lämpötilakäyrät, joissa slider tarvitaan)</li>
+      </ul>
+
+      <h2>📈 Ennustemalli</h2>
+      <p>Lineaarinen regressiomalli ennustaa lämmitysaikaa ulkolämpötilan perusteella:</p>
+      <code>lämmitysaika = a × ulkolämpötila + c</code>
+      <p>Missä:</p>
+      <ul>
+        <li><strong>a:</strong> Kulmakerroin (negatiivinen = kylmemmällä kestää kauemmin)</li>
+        <li><strong>c:</strong> Vakiotermi (peruslämmitysaika)</li>
+      </ul>
+
+      <h3>Mallin tarkkuus</h3>
+      <ul>
+        <li><strong>Korrelaatio (-1...+1):</strong> Kuinka vahvasti ulkolämpötila ja lämmitysaika korreloivat</li>
+        <li><strong>R² (0...1):</strong> Mallin selitysaste. R²=0.8 tarkoittaa että 80% vaihtelusta selittyy mallilla</li>
+        <li><strong>RMSE:</strong> Root Mean Square Error. Kertoo ennusteen keskimääräisen virheen (±minuutteina)</li>
+      </ul>
+
+      <h2>🎯 ESP32:n käyttö</h2>
+      <p>ESP32 voi hyödyntää tätä mallia optimoimaan ajastuksia:</p>
+      <ol>
+        <li>Lue ulkolämpötila (tep8)</li>
+        <li>Laske tarvittava lämmitysaika kaavalla</li>
+        <li>Aseta optimointijakson kesto vastaavaksi</li>
+        <li>Huomioi varaajan alku- ja tavoitelämpötila</li>
+      </ol>
+
+      <h2>❓ Yleisiä kysymyksiä</h2>
+      <h3>Miksi dataa on vähän?</h3>
+      <p>Raportti näyttää vain ne optimointijaksot, joissa lämpöpumppu todella lämmitti (pwr > 100W). Odota muutama päivä lisää dataa varten.</p>
+      
+      <h3>Miksi korrelaatio on heikko?</h3>
+      <p>Lämmitysaikaan vaikuttavat monet tekijät: alkulämpötila, tavoitelämpötila, kompressorin teho, defrost-jaksot. Pelkkä ulkolämpötila ei selitä kaikkea.</p>
+      
+      <h3>Mikä on hyvä R²-arvo?</h3>
+      <p>R² > 0.7 on hyvä, R² > 0.5 riittävä. Jos R² < 0.3, malli ei ole luotettava.</p>
+
+      <button onclick='closeInfoModal(event)' style='margin-top:30px; padding:15px 40px; font-size:1.2em; background:#667eea; color:white; border:none; border-radius:8px; cursor:pointer;'>Sulje</button>
+    </div>
+  </div>
+
+  <script>
+    const data = ${JSON.stringify(data)};
+    const tempCurves = ${JSON.stringify(tempCurves)};
+    
+    let currentDayIndex = 0;
+    let playInterval = null;
+
+    // Scatter chart: outdoor temp vs warmup time
+    const scatterCtx = document.getElementById('scatterChart');
+    if (scatterCtx) {
+      new Chart(scatterCtx, {
+        type: 'scatter',
+        data: {
+          datasets: [{
+            label: 'Lämmitysajat',
+            data: data.map(d => ({ x: d.outdoor_temp, y: d.warmup_duration_h * 60 })),
+            backgroundColor: 'rgba(102, 126, 234, 0.6)',
+            borderColor: 'rgba(102, 126, 234, 1)',
+            borderWidth: 2,
+            pointRadius: 6
+          }, {
+            label: 'Regressiosuora',
+            data: [
+              { x: Math.min(...data.map(d => d.outdoor_temp)), 
+                y: ${parseFloat(regression.a)} * Math.min(...data.map(d => d.outdoor_temp)) + ${parseFloat(regression.c)} },
+              { x: Math.max(...data.map(d => d.outdoor_temp)), 
+                y: ${parseFloat(regression.a)} * Math.max(...data.map(d => d.outdoor_temp)) + ${parseFloat(regression.c)} }
+            ],
+            type: 'line',
+            borderColor: 'rgba(255, 99, 132, 0.8)',
+            borderWidth: 3,
+            borderDash: [5, 5],
+            pointRadius: 0,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            title: { display: true, text: 'Ulkolämpötilan vaikutus lämmitysaikaan', font: { size: 16 } },
+            legend: { display: true }
+          },
+          scales: {
+            x: { title: { display: true, text: 'Ulkolämpötila (°C)' } },
+            y: { title: { display: true, text: 'Lämmitysaika (min)' }, beginAtZero: false }
+          }
+        }
+      });
+    }
+
+    // Rate chart (warmup rate by temperature bins)
+    const rateCtx = document.getElementById('rateChart');
+    if (rateCtx && data.filter(d => d.warmup_rate_c_per_h != null).length > 0) {
+      const bins = {};
+      data.filter(d => d.warmup_rate_c_per_h != null).forEach(d => {
+        const temp = d.outdoor_temp || 0;
+        const bin = Math.floor(temp / 5) * 5;
+        if (!bins[bin]) bins[bin] = [];
+        bins[bin].push(d.warmup_rate_c_per_h);
+      });
+      
+      const binLabels = Object.keys(bins).sort((a, b) => parseFloat(a) - parseFloat(b));
+      const binAvgs = binLabels.map(b => bins[b].reduce((a, c) => a + c, 0) / bins[b].length);
+
+      new Chart(rateCtx, {
+        type: 'bar',
+        data: {
+          labels: binLabels.map(b => \`\${b}°C...\${parseFloat(b) + 5}°C\`),
+          datasets: [{
+            label: 'Lämmitysnopeus (°C/h)',
+            data: binAvgs,
+            backgroundColor: 'rgba(118, 75, 162, 0.6)',
+            borderColor: 'rgba(118, 75, 162, 1)',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            title: { display: true, text: 'Keskimääräinen lämmitysnopeus ulkolämpötilan mukaan', font: { size: 16 } },
+            legend: { display: false }
+          },
+          scales: {
+            x: { title: { display: true, text: 'Ulkolämpötila' } },
+            y: { title: { display: true, text: 'Lämmitysnopeus (°C/h)' }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    // Power chart
+    const powerCtx = document.getElementById('powerChart');
+    if (powerCtx && data.filter(d => d.avg_power != null && d.warmup_rate_c_per_h != null).length > 0) {
+      new Chart(powerCtx, {
+        type: 'scatter',
+        data: {
+          datasets: [{
+            label: 'Teho vs. Lämmitysnopeus',
+            data: data.filter(d => d.avg_power != null && d.warmup_rate_c_per_h != null)
+                      .map(d => ({ x: d.avg_power, y: d.warmup_rate_c_per_h })),
+            backgroundColor: 'rgba(76, 175, 80, 0.6)',
+            borderColor: 'rgba(76, 175, 80, 1)',
+            borderWidth: 2,
+            pointRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            title: { display: true, text: 'Kompressorin teho vs. lämmitysnopeus', font: { size: 16 } },
+            legend: { display: false }
+          },
+          scales: {
+            x: { title: { display: true, text: 'Keskiteho (W)' } },
+            y: { title: { display: true, text: 'Lämmitysnopeus (°C/h)' }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    // Temperature curves chart
+    let tempCurvesChart = null;
+    const tempCurvesCtx = document.getElementById('tempCurvesChart');
+    if (tempCurvesCtx && tempCurves.length > 0) {
+      function getTempColor(temp) {
+        const normalized = Math.max(-10, Math.min(10, temp));
+        const ratio = (normalized + 10) / 20;
+        const r = Math.round(ratio * 255);
+        const b = Math.round((1 - ratio) * 255);
+        return \`rgba(\${r}, 100, \${b}, 0.8)\`;
+      }
+
+      const allDatasets = tempCurves.map((curve, idx) => ({
+        label: \`\${curve.date} (\${curve.outdoor_temp.toFixed(1)}°C, \${curve.warmup_duration.toFixed(0)} min)\`,
+        data: curve.curve,
+        borderColor: getTempColor(curve.outdoor_temp),
+        backgroundColor: 'transparent',
+        borderWidth: idx === 0 ? 3 : 0.5,
+        pointRadius: idx === 0 ? 3 : 0,
+        tension: 0.1,
+        hidden: idx !== 0,
+        order: 1
+      }));
+
+      // Lisää setpoint-dataset jokaiselle käyrälle
+      tempCurves.forEach((curve, idx) => {
+        if (curve.setpointCurve && curve.setpointCurve.length > 0) {
+          allDatasets.push({
+            label: \`Setpoint (tep9)\`,
+            data: curve.setpointCurve,
+            borderColor: 'rgba(255, 165, 0, 0.9)',
+            backgroundColor: 'transparent',
+            borderWidth: idx === 0 ? 3 : 0.5,
+            borderDash: [8, 4],
+            pointRadius: 0,
+            tension: 0,
+            hidden: idx !== 0,
+            order: 0
+          });
+        }
+      });
+
+      tempCurvesChart = new Chart(tempCurvesCtx, {
+        type: 'line',
+        data: { datasets: allDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'nearest', intersect: false },
+          plugins: {
+            title: { display: true, text: 'Varaajan lämpötilakehitys lämmityksen aikana', font: { size: 16 } },
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  if (items.length > 0) {
+                    const datasetIndex = items[0].datasetIndex;
+                    return tempCurves[datasetIndex].date;
+                  }
+                  return '';
+                }
+              }
+            }
+          },
+          scales: {
+            x: { 
+              type: 'linear',
+              title: { display: true, text: 'Aika (min, 0 = lämmitys alkaa)' },
+              min: -30
+            },
+            y: { 
+              title: { display: true, text: 'Varaajan lämpötila (°C)' },
+              beginAtZero: false
+            }
+          }
+        }
+      });
+    }
+
+    function updateTempCurve(index) {
+      if (!tempCurvesChart || !tempCurves[index]) return;
+      currentDayIndex = index;
+      
+      const numCurves = tempCurves.length;
+      tempCurvesChart.data.datasets.forEach((ds, i) => {
+        // Ensimmäiset numCurves datasettia ovat lämpötilakäyriä
+        if (i < numCurves) {
+          ds.borderWidth = i === index ? 3 : 0.5;
+          ds.pointRadius = i === index ? 3 : 0;
+          ds.hidden = i !== index;
+        } 
+        // Loput ovat setpoint-viivoja
+        else {
+          const setpointIndex = i - numCurves;
+          ds.borderWidth = setpointIndex === index ? 2 : 0;
+          ds.hidden = setpointIndex !== index;
+        }
+      });
+      tempCurvesChart.update();
+      
+      const curve = tempCurves[index];
+      const avgSetpoint = curve.setpointCurve && curve.setpointCurve.length > 0
+        ? (curve.setpointCurve.reduce((sum, p) => sum + p.y, 0) / curve.setpointCurve.length).toFixed(1)
+        : null;
+      const setpointText = avgSetpoint ? \`, setpoint ~\${avgSetpoint}°C\` : '';
+      document.getElementById('sliderLabel').textContent = 
+        \`\${curve.date} (ulkona \${curve.outdoor_temp.toFixed(1)}°C, lämmitys \${curve.warmup_duration.toFixed(0)} min\${setpointText})\`;
+    }
+
+    function togglePlay() {
+      if (playInterval) {
+        clearInterval(playInterval);
+        playInterval = null;
+        document.querySelector('.play-btn').textContent = '▶️ Toista';
+      } else {
+        document.querySelector('.play-btn').textContent = '⏸️ Pysäytä';
+        playInterval = setInterval(() => {
+          currentDayIndex = (currentDayIndex + 1) % tempCurves.length;
+          document.getElementById('daySlider').value = currentDayIndex;
+          updateTempCurve(currentDayIndex);
+        }, 1000);
+      }
+    }
+
+    function openModal(chartId) {
+      if (chartId === 'tempCurvesChart') return; // Slider needs to stay
+      
+      const sourceCanvas = document.getElementById(chartId);
+      if (!sourceCanvas) return;
+      
+      const sourceChart = Chart.getChart(sourceCanvas);
+      if (!sourceChart) return;
+
+      const modal = document.getElementById('chartModal');
+      const modalCanvas = document.getElementById('modalCanvas');
+      modal.classList.add('active');
+
+      const clonedConfig = {
+        type: sourceChart.config.type,
+        data: {
+          labels: sourceChart.config.data.labels,
+          datasets: sourceChart.config.data.datasets.map(ds => ({
+            ...ds,
+            data: Array.isArray(ds.data) ? [...ds.data] : ds.data
+          }))
+        },
+        options: JSON.parse(JSON.stringify(sourceChart.config.options))
+      };
+
+      if (window.modalChartInstance) {
+        window.modalChartInstance.destroy();
+      }
+      window.modalChartInstance = new Chart(modalCanvas, clonedConfig);
+    }
+
+    function closeModal(event) {
+      if (event.target.id === 'chartModal' || event.target.classList.contains('modal-close')) {
+        document.getElementById('chartModal').classList.remove('active');
+        if (window.modalChartInstance) {
+          window.modalChartInstance.destroy();
+          window.modalChartInstance = null;
+        }
+      }
+    }
+
+    function showInfo() {
+      document.getElementById('infoModal').classList.add('active');
+    }
+
+    function closeInfoModal(event) {
+      if (event.target.id === 'infoModal' || event.target.classList.contains('modal-close') || 
+          event.target.tagName === 'BUTTON') {
+        document.getElementById('infoModal').classList.remove('active');
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal({ target: { id: 'chartModal' } });
+        closeInfoModal({ target: { id: 'infoModal' } });
       }
     });
   </script>
