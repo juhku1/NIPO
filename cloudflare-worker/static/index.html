@@ -264,23 +264,29 @@
                 <div class="section">
                     <h2 style="margin-bottom: 20px;">📊 Raportit</h2>
                     
-                    <div class="reports-container">
-                        <div class="report-section">
-                            <h3>Yleisraportti</h3>
-                            <iframe class="report-frame" data-src="https://nipo.juhku1.workers.dev/raportti"></iframe>
-                        </div>
-
-                        <div class="report-section">
-                            <h3>Cooldown-raportti</h3>
-                            <iframe class="report-frame" data-src="https://nipo.juhku1.workers.dev/cooldown-raportti"></iframe>
-                        </div>
-
-                        <div class="report-section">
-                            <h3>Warmup-raportti</h3>
-                            <iframe class="report-frame" data-src="https://nipo.juhku1.workers.dev/warmup-raportti"></iframe>
-                        </div>
+                    <div class="reports-buttons">
+                        <button class="report-btn" onclick="openReport('https://nipo.juhku1.workers.dev/raportti', 'Yleisraportti')">
+                            📊 Yleisraportti
+                        </button>
+                        
+                        <button class="report-btn" onclick="openReport('https://nipo.juhku1.workers.dev/cooldown-raportti', 'Cooldown-raportti')">
+                            ❄️ Cooldown-raportti
+                        </button>
+                        
+                        <button class="report-btn" onclick="openReport('https://nipo.juhku1.workers.dev/warmup-raportti', 'Warmup-raportti')">
+                            🔥 Warmup-raportti
+                        </button>
                     </div>
                 </div>
+            </div>
+            
+            <!-- Report Modal (Full Screen) -->
+            <div id="report-modal" class="report-modal">
+                <div class="report-modal-header">
+                    <h2 id="report-modal-title"></h2>
+                    <button class="report-close-btn" onclick="closeReport()">✕</button>
+                </div>
+                <iframe id="report-modal-iframe" class="report-modal-iframe"></iframe>
             </div>
         </div>
     </div>
@@ -323,6 +329,6 @@
     <script src="js/chartjs-plugin-annotation.min.js"></script>
     <script src="js/chartjs-plugin-zoom.min.js"></script>
     <script src="js/config.js"></script>
-    <script src="js/app.js?v=3"></script>
+    <script src="js/app.js?v=4"></script>
 </body>
 </html>
