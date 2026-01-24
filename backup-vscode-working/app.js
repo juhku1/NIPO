@@ -1817,29 +1817,41 @@ async function loadDeviceTimer() {
         html += '</div>';
         displayEl.innerHTML = html;
         
-    } catch (error) {
-        console.error('[TIMER] Load failed:', error);
-        displayEl.innerHTML = `<p style="color: #ef4444;">❌ Virhe: ${error.message}</p>`;
-    }
+
+// Report modal functions
+function openReport(url, title) {
+    console.log('[REPORTS] Opening report:', title, url);
+    const modal = document.getElementById('report-modal');
+    const iframe = document.getElementById('report-modal-iframe');
+    const titleEl = document.getElementById('report-modal-title');
+    
+    titleEl.textContent = title;
+    iframe.src = url;
+    modal.classList.add('active');
+    
+    // Prevent body scroll when modal is open
+    document.body.style.overflow = 'hidden';
 }
 
-// Start when DOM is ready
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initDashboard);
-} else {
-    initDashboard();
+function closeReport() {
+    console.log('[REPORTS] Closing report');
+    const modal = document.getElementById('report-modal');
+    const iframe = document.getElementById('report-modal-iframe');
+    
+    modal.classList.remove('active');
+    iframe.src = ''; // Clear iframe to stop loading
+    
+    // Restore body scroll
+    document.body.style.overflow = '';
 }
 
-// Load reports when tab 4 is activated
-function loadReportsTab() {
-    console.log('[REPORTS] loadReportsTab() called');
-    const reportFrames = document.querySelectorAll('.report-frame[data-src]');
-    console.log('[REPORTS] Found', reportFrames.length, 'report frames');
-    reportFrames.forEach((iframe, i) => {
-        console.log('[REPORTS] Frame', i, 'data-src:', iframe.dataset.src, 'current src:', iframe.src);
-        if (!iframe.src && iframe.dataset.src) {
-            console.log('[REPORTS] Loading frame', i, 'with URL:', iframe.dataset.src);
-            iframe.src = iframe.dataset.src;
+// Close modal with ESC key
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        const modal = document.getElementById('report-modal');
+        if (modal && modal.classList.contains('active')) {
+            closeReport();
         }
-    });
-}
+    }
+});
+
