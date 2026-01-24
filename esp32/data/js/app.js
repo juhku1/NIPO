@@ -699,17 +699,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
             xMax: new Date(schedule.end),
             backgroundColor: 'rgba(248, 113, 113, 0.2)',
             borderColor: '#f87171',
-            borderWidth: 2,
-            label: {
-                display: true,
-                content: `${schedule.duration_hours}h säästö`,
-                position: 'start',
-                color: '#fff',
-                backgroundColor: '#f87171',
-                font: {
-                    size: 10
-                }
-            }
+            borderWidth: 2
         };
     });
     
