@@ -1,43 +1,6 @@
-// Hae viimeisimmän viikon data Cloudflare D1:stä
-async function fetchD1WeekData() {
-    const today = new Date();
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(today);
-        d.setDate(today.getDate() - i);
-        days.push(d.toISOString().slice(0, 10));
-    }
-    const allPrices = [];
-    const allSchedules = [];
-    for (const date of days) {
-        try {
-            const pricesResp = await fetch(`https://telemetri-api.juhku1.workers.dev/api/prices?date=${date}`);
-            const pricesData = await pricesResp.json();
-            if (Array.isArray(pricesData.prices)) {
-                allPrices.push({ date, prices: pricesData.prices });
-            }
-        } catch (e) { console.warn('Hintojen haku epäonnistui', date, e); }
-        try {
-            const schedResp = await fetch(`https://telemetri-api.juhku1.workers.dev/api/schedules?date=${date}`);
-            const schedData = await schedResp.json();
-            if (Array.isArray(schedData.schedules)) {
-                allSchedules.push({ date, schedules: schedData.schedules });
-            }
-        } catch (e) { console.warn('Aikataulujen haku epäonnistui', date, e); }
-    }
-    console.log('Viikon hinnat:', allPrices);
-    console.log('Viikon optimoinnit:', allSchedules);
-    alert('Viikon data ladattu (katso konsoli)');
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    const d1Btn = document.getElementById('fetch-d1-week-btn');
-    if (d1Btn) {
-        d1Btn.addEventListener('click', fetchD1WeekData);
-    }
-});
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
-// API_BASE määritelty config.js-tiedostossa
+// VERSION 2.1 - Added reports tab with scroll handler support
+// Last updated: 2026-01-24
 
 let priceChart = null;
 let historyChart = null;
@@ -78,74 +41,6 @@ function savePreferences() {
         selectedDate: selectedDate.toISOString(),
         currentTab: currentTab
     }));
-    // Data source preference is saved separately
-}
-
-// Data source helpers
-function getPreferredDataSource() {
-    return localStorage.getItem('nipo_data_source') || 'cloudflare';
-}
-
-// Helper: fetch telemetry with fallback logic
-async function fetchTelemetryWithFallback() {
-    const primary = getPreferredDataSource();
-    const secondary = primary === 'cloudflare' ? 'esp32' : 'cloudflare';
-    let data = null;
-    try {
-        data = await fetchTelemetry(primary);
-        if (data) return data;
-    } catch (e) {}
-    try {
-        data = await fetchTelemetry(secondary);
-        if (data) return data;
-    } catch (e) {}
-    return null;
-}
-
-// Helper: fetch prices with fallback logic (dateStr optional)
-async function fetchPricesWithFallback(dateStr = null) {
-    const primary = getPreferredDataSource();
-    const secondary = primary === 'cloudflare' ? 'esp32' : 'cloudflare';
-    let data = null;
-    try {
-        data = await fetchPrices(primary, dateStr);
-        if (data) return data;
-    } catch (e) {}
-    try {
-        data = await fetchPrices(secondary, dateStr);
-        if (data) return data;
-    } catch (e) {}
-    return null;
-}
-
-// Actual fetchers for each source (dateStr optional)
-async function fetchTelemetry(source) {
-    if (source === 'cloudflare') {
-        const url = 'https://telemetri-api.juhku1.workers.dev/api/telemetry';
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error('Cloudflare fetch failed');
-        return await resp.json();
-    } else {
-        const resp = await fetch(`${API_BASE}/telemetry?limit=10`);
-        if (!resp.ok) throw new Error('ESP32 fetch failed');
-        return await resp.json();
-    }
-}
-
-async function fetchPrices(source, dateStr = null) {
-    if (source === 'cloudflare') {
-        let url = 'https://telemetri-api.juhku1.workers.dev/api/prices';
-        if (dateStr) url += `?date=${dateStr}`;
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error('Cloudflare fetch failed');
-        return await resp.json();
-    } else {
-        let url = `${API_BASE}/prices`;
-        if (dateStr) url += `?date=${dateStr}`;
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error('ESP32 fetch failed');
-        return await resp.json();
-    }
 }
 
 // Initialize tabs
@@ -179,6 +74,15 @@ function initTabs() {
             updateTabIndicators();
             updateArrowStates();
             savePreferences();
+            // Scroll to top of page when changing tabs
+            window.scrollTo(0, 0);
+            
+            // Load reports when navigating to tab 4 (reports tab)
+            console.log('[TAB-SWITCH] Switched to tab', index);
+            if (index === 4) {
+                console.log('[TAB-SWITCH] Tab 4 detected, calling loadReportsTab()');
+                loadReportsTab();
+            }
         }
     }
     
@@ -193,6 +97,13 @@ function initTabs() {
             updateTabIndicators();
             updateArrowStates();
             savePreferences();
+            
+            // Load reports when scrolling to tab 4
+            console.log('[TAB-SCROLL] Scrolled to tab', newTab);
+            if (newTab === 4) {
+                console.log('[TAB-SCROLL] Tab 4 detected, calling loadReportsTab()');
+                loadReportsTab();
+            }
         }
     });
     
@@ -305,7 +216,7 @@ updateClock();
 // Change price chart date
 function changePriceDate(days) {
     priceDate.setDate(priceDate.getDate() + days);
-    fetchAndDisplayPrices();
+    fetchPrices();
     fetchSchedules();
 }
 
@@ -336,18 +247,25 @@ function updatePriceDateDisplay() {
 // Fetch latest telemetry
 async function fetchLatestTelemetry() {
     try {
-        // Use fallback logic for preferred data source
-        const data = await fetchTelemetryWithFallback();
-        if (data && data.entries && data.entries.length > 0) {
+        console.log('[TELEMETRY] Fetching from API...');
+        const response = await fetch(`${API_BASE}/telemetry?limit=10`);
+        const data = await response.json();
+        console.log('[TELEMETRY] Received:', data);
+        
+        if (data.entries && data.entries.length > 0) {
             // Merge latest values from different entry types
             latestTelemetry = {};
+            
             for (const entry of data.entries) {
+                // Copy all non-null values from this entry
                 for (const key of Object.keys(entry)) {
                     if (entry[key] != null && latestTelemetry[key] == null) {
                         latestTelemetry[key] = entry[key];
                     }
                 }
             }
+            
+            console.log('[TELEMETRY] Merged latest values:', latestTelemetry);
             updateTelemetryDisplay();
             updateConnectionStatus();
         } else {
@@ -508,19 +426,15 @@ function updateStatusField(fieldId, value) {
         currentEl.textContent = '--';
     }
     
-    // Build options list, skip first option for st1 and st2
+    // Build options list
     let optionsHtml = '';
     let matched = false;
-    let skipFirst = (fieldId === 'st1' || fieldId === 'st2');
-    let first = true;
+    
     for (const [code, desc] of Object.entries(options)) {
-        if (skipFirst && first) {
-            first = false;
-            continue;
-        }
         const codeNum = parseInt(code);
         const isActive = val === codeNum;
         if (isActive) matched = true;
+        
         const activeClass = isActive ? ' active' : '';
         optionsHtml += `<div class="status-option${activeClass}">`;
         optionsHtml += `<span class="code">${code}</span>`;
@@ -594,35 +508,39 @@ function updateConnectionStatus() {
 }
 
 // Fetch and display prices with schedules overlaid
-async function fetchAndDisplayPrices() {
+async function fetchPrices() {
     try {
-        // Use fallback logic for preferred data source
+        // Use local date to avoid timezone issues (UTC conversion would shift date at midnight)
         const year = priceDate.getFullYear();
         const month = String(priceDate.getMonth() + 1).padStart(2, '0');
         const day = String(priceDate.getDate()).padStart(2, '0');
         const dateStr = `${year}-${month}-${day}`;
-        const data = await fetchPricesWithFallback(dateStr);
+        
+        // Check if this is a past date - use Cloudflare API for historical data
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const selectedDate = new Date(priceDate);
+        selectedDate.setHours(0, 0, 0, 0);
+        const isPastDate = selectedDate.getTime() < today.getTime();
+        
+        // Use Cloudflare API for past dates, ESP32 API for today and future
+        const apiUrl = isPastDate 
+            ? `${SCHEDULES_API_BASE}/prices?date=${dateStr}`
+            : `${API_BASE}/prices?date=${dateStr}`;
+        
+        console.log('[PRICES] Date:', dateStr, 'isPast:', isPastDate, 'URL:', apiUrl);
+        
+        const response = await fetch(apiUrl);
+        const data = await response.json();
+        
+        // Update date display
         updatePriceDateDisplay();
-        let pricesArr = null;
-        if (data) {
-            if (data.prices && Array.isArray(data.prices) && data.prices.length > 0) {
-                pricesArr = data.prices;
-            } else if (data.days && Array.isArray(data.days)) {
-                // ESP32: etsi oikea päivä
-                const year = priceDate.getFullYear();
-                const month = String(priceDate.getMonth() + 1).padStart(2, '0');
-                const day = String(priceDate.getDate()).padStart(2, '0');
-                const dateStr = `${year}-${month}-${day}`;
-                const dayObj = data.days.find(d => d.date === dateStr);
-                if (dayObj && Array.isArray(dayObj.prices) && dayObj.prices.length > 0) {
-                    pricesArr = dayObj.prices;
-                }
-            }
-        }
-        if (pricesArr && pricesArr.length > 0) {
-            currentPrices = pricesArr;
-            renderPriceChart(pricesArr);
+        
+        if (data.prices && data.prices.length > 0) {
+            currentPrices = data.prices;
+            renderPriceChart(data.prices);
         } else {
+            // No data for this date
             currentPrices = [];
             if (priceChart) priceChart.destroy();
             const canvas = document.getElementById('price-chart');
@@ -1294,7 +1212,7 @@ async function initDashboard() {
     await fetchLatestTelemetry();
     console.log('[INIT] Latest telemetry fetched');
     
-    await fetchAndDisplayPrices();
+    await fetchPrices();
     console.log('[INIT] Prices fetched');
     
     await fetchSchedules();
@@ -1347,14 +1265,10 @@ async function initDashboard() {
     // Auto-refresh telemetry every 30 seconds
     setInterval(() => {
         fetchLatestTelemetry();
+        fetchPrices();
+        fetchSchedules();
         fetchTelemetryHistory(currentTimeRange);
     }, 30000);
-    
-    // Auto-refresh prices and schedules every 5 minutes (they update once daily)
-    setInterval(() => {
-        fetchAndDisplayPrices();
-        fetchSchedules();
-    }, 300000);
     
     // Update connection status every 5 seconds to show elapsed time
     setInterval(() => {
@@ -1471,186 +1385,148 @@ async function loadSettings() {
         container.innerHTML = `
             <h2>⚙️ ESP32 Asetukset</h2>
             
-            <div class="settings-accordion">
-                <!-- Accordion 1: VERKKOASETUKSET -->
-                <div class="accordion-item active">
-                    <div class="accordion-header" onclick="toggleAccordion(this)">
-                        <span class="accordion-title">1. VERKKOASETUKSET</span>
-                        <span class="accordion-icon">▼</span>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="accordion-subsection">
-                            <h4>🌐 Kotiverkko</h4>
-                            <div class="setting-item">
-                                <label>WiFi SSID:</label>
-                                <input type="text" id="wifi_ssid" value="${config.wifi_ssid || ''}" placeholder="WiFi-verkon nimi">
-                            </div>
-                            <div class="setting-item">
-                                <label>WiFi salasana:</label>
-                                <input type="password" id="wifi_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
-                            </div>
-                            <div class="setting-item">
-                                <label>WiFi tila:</label>
-                                <span class="status-value">${config.wifi_connected ? '✅ Yhdistetty' : '❌ Ei yhteyttä'}</span>
-                            </div>
+            <div class="settings-group">
+                <h3>🌐 Verkko</h3>
+                <div class="setting-item">
+                    <label>WiFi SSID:</label>
+                    <input type="text" id="wifi_ssid" value="${config.wifi_ssid || ''}" placeholder="WiFi-verkon nimi">
+                </div>
+                <div class="setting-item">
+                    <label>WiFi salasana:</label>
+                    <input type="password" id="wifi_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                </div>
+                <div class="setting-item">
+                    <label>WiFi tila:</label>
+                    <span class="status-value">${config.wifi_connected ? '✅ Yhdistetty' : '❌ Ei yhteyttä'}</span>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>🌡️ Lämpöpumppu</h3>
+                <div class="setting-item">
+                    <label>Laitteen IP:</label>
+                    <input type="text" id="device_ip" value="${config.device_ip || ''}" placeholder="192.168.x.x">
+                </div>
+                <div class="setting-item">
+                    <label>Käyttäjänimi:</label>
+                    <input type="text" id="device_username" value="${config.device_username || 'admin'}" placeholder="admin">
+                </div>
+                <div class="setting-item">
+                    <label>Salasana:</label>
+                    <input type="password" id="device_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>🔧 Optimointi</h3>
+                <div class="setting-item">
+                    <label>Alennustunnit/vrk:</label>
+                    <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
+                    <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
+                </div>
+                <div class="setting-item">
+                    <label>Max jaksoja/vrk:</label>
+                    <input type="number" id="max_periods" value="${config.max_periods || 4}" min="1" max="10">
+                    <span class="setting-hint">Kuinka moneen jaksoon vähennetään</span>
+                </div>
+                <div class="setting-item">
+                    <label>Max jakson pituus (h):</label>
+                    <input type="number" id="max_period_hours" value="${config.max_period_hours || 6}" min="0.5" max="12" step="0.5">
+                    <span class="setting-hint">Pisimmän jakson maksimipituus</span>
+                </div>
+                <div class="setting-item">
+                    <label>Min väli jaksojen välillä (h):</label>
+                    <input type="number" id="min_gap_hours" value="${config.min_gap_hours || 0}" min="0" max="12" step="0.5">
+                    <span class="setting-hint">Vähimmäisväli peräkkäisten jaksojen välillä</span>
+                </div>
+                <div class="setting-item">
+                    <label>Optimointi kellonaika:</label>
+                    <input type="time" id="schedule_time" value="${String(config.schedule_hour || 15).padStart(2, '0')}:${String(config.schedule_minute || 0).padStart(2, '0')}">
+                    <span class="setting-hint">Milloin optimointi ajetaan päivittäin</span>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>💡 LED</h3>
+                <div class="setting-item">
+                    <label>Kirkkaus (0-100):</label>
+                    <input type="range" id="led_brightness" value="${config.led_brightness || 20}" min="0" max="100">
+                    <output id="led_brightness_value">${config.led_brightness || 20}</output>
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>☁️ Cloudflare</h3>
+                <div class="setting-item">
+                    <label>
+                        <input type="checkbox" id="cloudflare_enabled" ${config.cloudflare_enabled ? 'checked' : ''}>
+                        Lähetä data Cloudflareen
+                    </label>
+                </div>
+                <div class="setting-item">
+                    <label>API URL:</label>
+                    <input type="text" id="cloudflare_url" value="${config.cloudflare_url || ''}" placeholder="https://...">
+                </div>
+            </div>
+            
+            <div class="settings-group">
+                <h3>📊 Järjestelmätiedot</h3>
+                <div class="setting-item">
+                    <label>Vapaa muisti:</label>
+                    <span class="status-value">${Math.round(config.heap_free / 1024)} KB</span>
+                </div>
+                <div class="setting-item">
+                    <label>Toiminta-aika:</label>
+                    <span class="status-value">${Math.floor(config.uptime_seconds / 3600)}h ${Math.floor((config.uptime_seconds % 3600) / 60)}min</span>
+                </div>
+            </div>
+            
+            <div class="job-steps-container">
+                <h3>🔄 Työnkulku</h3>
+                <div class="job-steps">
+                    <div class="job-step" id="step-settings">
+                        <div class="step-indicator" data-status="pending">1</div>
+                        <div class="step-info">
+                            <div class="step-title">Tallenna asetukset</div>
+                            <div class="step-status">Odottaa</div>
                         </div>
-                        
-                        <div class="accordion-subsection">
-                            <h4>🌡️ Lämpöpumppu</h4>
-                            <div class="setting-item">
-                                <label>Laitteen IP:</label>
-                                <input type="text" id="device_ip" value="${config.device_ip || ''}" placeholder="192.168.x.x">
-                            </div>
-                            <div class="setting-item">
-                                <label>Käyttäjänimi:</label>
-                                <input type="text" id="device_username" value="${config.device_username || 'admin'}" placeholder="admin">
-                            </div>
-                            <div class="setting-item">
-                                <label>Salasana:</label>
-                                <input type="password" id="device_password" value="" placeholder="Jätä tyhjäksi jos ei muuteta">
-                            </div>
+                    </div>
+                    <div class="job-step" id="step-prices">
+                        <div class="step-indicator" data-status="pending">2</div>
+                        <div class="step-info">
+                            <div class="step-title">Lataa hinnat</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                    <div class="job-step" id="step-optimize">
+                        <div class="step-indicator" data-status="pending">3</div>
+                        <div class="step-info">
+                            <div class="step-title">Optimoi lämmitys</div>
+                            <div class="step-status">Odottaa</div>
+                        </div>
+                    </div>
+                    <div class="job-step" id="step-upload">
+                        <div class="step-indicator" data-status="pending">4</div>
+                        <div class="step-info">
+                            <div class="step-title">Tallenna pilveen</div>
+                            <div class="step-status">Odottaa</div>
                         </div>
                     </div>
                 </div>
-                
-                <!-- Accordion 2: OPTIMOINTIASETUKSET JA TALLENNUS -->
-                <div class="accordion-item">
-                    <div class="accordion-header" onclick="toggleAccordion(this)">
-                        <span class="accordion-title">2. OPTIMOINTIASETUKSET JA TALLENNUS</span>
-                        <span class="accordion-icon">▼</span>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="accordion-subsection">
-                            <h4>🔧 Optimointi</h4>
-                            <div class="setting-item">
-                                <label>Alennustunnit/vrk:</label>
-                                <input type="number" id="reduction_hours" value="${config.reduction_hours || 6}" min="0" max="24" step="0.5">
-                                <span class="setting-hint">Montako tuntia lämmitystä vähennetään päivässä</span>
-                            </div>
-                            <div class="setting-item">
-                                <label>Max jaksoja/vrk:</label>
-                                <input type="number" id="max_periods" value="${config.max_periods || 4}" min="1" max="10">
-                                <span class="setting-hint">Kuinka moneen jaksoon vähennetään</span>
-                            </div>
-                            <div class="setting-item">
-                                <label>Max jakson pituus (h):</label>
-                                <input type="number" id="max_period_hours" value="${config.max_period_hours || 6}" min="0.5" max="12" step="0.5">
-                                <span class="setting-hint">Pisimmän jakson maksimipituus</span>
-                            </div>
-                            <div class="setting-item">
-                                <label>Min väli jaksojen välillä (h):</label>
-                                <input type="number" id="min_gap_hours" value="${config.min_gap_hours || 0}" min="0" max="12" step="0.5">
-                                <span class="setting-hint">Vähimmäisväli peräkkäisten jaksojen välillä</span>
-                            </div>
-                            <div class="setting-item">
-                                <label>Optimointi kellonaika:</label>
-                                <input type="time" id="schedule_time" value="${String(config.schedule_hour || 15).padStart(2, '0')}:${String(config.schedule_minute || 0).padStart(2, '0')}">
-                                <span class="setting-hint">Milloin optimointi ajetaan päivittäin</span>
-                            </div>
-                        </div>
-                        
-                        <div class="accordion-subsection">
-                            <h4>🔄 Työnkulku</h4>
-                            <div class="job-steps">
-                                <div class="job-step" id="step-settings">
-                                    <div class="step-indicator" data-status="pending">1</div>
-                                    <div class="step-info">
-                                        <div class="step-title">Tallenna asetukset</div>
-                                        <div class="step-status">Odottaa</div>
-                                    </div>
-                                </div>
-                                <div class="job-step" id="step-prices">
-                                    <div class="step-indicator" data-status="pending">2</div>
-                                    <div class="step-info">
-                                        <div class="step-title">Lataa hinnat</div>
-                                        <div class="step-status">Odottaa</div>
-                                    </div>
-                                </div>
-                                <div class="job-step" id="step-optimize">
-                                    <div class="step-indicator" data-status="pending">3</div>
-                                    <div class="step-info">
-                                        <div class="step-title">Optimoi lämmitys</div>
-                                        <div class="step-status">Odottaa</div>
-                                    </div>
-                                </div>
-                                <div class="job-step" id="step-upload">
-                                    <div class="step-indicator" data-status="pending">4</div>
-                                    <div class="step-info">
-                                        <div class="step-title">Tallenna pilveen</div>
-                                        <div class="step-status">Odottaa</div>
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <div class="settings-actions">
-                                <button class="job-btn save-settings-btn" onclick="saveSettingsOnly()">💾 Tallenna asetukset</button>
-                                <button class="job-btn fetch-prices-btn" onclick="fetchPricesOnly()">📊 Lataa uudet hinnat</button>
-                                <button class="job-btn optimize-btn" onclick="optimizeOnly()">🔧 Optimoi lämmitys</button>
-                                <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
-                                <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Accordion 3: TARKISTA NYKYISET -->
-                <div class="accordion-item">
-                    <div class="accordion-header" onclick="toggleAccordion(this)">
-                        <span class="accordion-title">3. TARKISTA NYKYISET</span>
-                        <span class="accordion-icon">▼</span>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="accordion-subsection">
-                            <h4>⏰ Nykyiset ajastimet lämpöpumpussa</h4>
-                            <button class="job-btn" onclick="loadDeviceTimer()" style="margin-bottom: 15px; width: 100%; background: linear-gradient(135deg, #667eea, #764ba2);">🔍 Hae laitteen ajastimet</button>
-                            <div id="device-timer-display" style="color: #a0aec0; font-size: 0.9em;">Paina nappia hakeaksesi ajastimet...</div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Accordion 4: LAITTEEN TIEDOT -->
-                <div class="accordion-item">
-                    <div class="accordion-header" onclick="toggleAccordion(this)">
-                        <span class="accordion-title">4. LAITTEEN TIEDOT</span>
-                        <span class="accordion-icon">▼</span>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="accordion-subsection">
-                            <h4>💡 LED</h4>
-                            <div class="setting-item">
-                                <label>Kirkkaus (0-100):</label>
-                                <input type="range" id="led_brightness" value="${config.led_brightness || 20}" min="0" max="100">
-                                <output id="led_brightness_value">${config.led_brightness || 20}</output>
-                            </div>
-                        </div>
-                        
-                        <div class="accordion-subsection">
-                            <h4>☁️ Cloudflare</h4>
-                            <div class="setting-item">
-                                <label>
-                                    <input type="checkbox" id="cloudflare_enabled" ${config.cloudflare_enabled ? 'checked' : ''}>
-                                    Lähetä data Cloudflareen
-                                </label>
-                            </div>
-                            <div class="setting-item">
-                                <label>API URL:</label>
-                                <input type="text" id="cloudflare_url" value="${config.cloudflare_url || ''}" placeholder="https://...">
-                            </div>
-                        </div>
-                        
-                        <div class="accordion-subsection">
-                            <h4>📊 Järjestelmätiedot</h4>
-                            <div class="setting-item">
-                                <label>Vapaa muisti:</label>
-                                <span class="status-value">${Math.round(config.heap_free / 1024)} KB</span>
-                            </div>
-                            <div class="setting-item">
-                                <label>Toiminta-aika:</label>
-                                <span class="status-value">${Math.floor(config.uptime_seconds / 3600)}h ${Math.floor((config.uptime_seconds % 3600) / 60)}min</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            </div>
+            
+            <div class="settings-actions">
+                <button class="job-btn save-settings-btn" onclick="saveSettingsOnly()">💾 Tallenna asetukset</button>
+                <button class="job-btn fetch-prices-btn" onclick="fetchPricesOnly()">📊 Lataa uudet hinnat</button>
+                <button class="job-btn optimize-btn" onclick="optimizeOnly()">🔧 Optimoi lämmitys</button>
+                <button class="job-btn upload-btn" onclick="uploadToCloudOnly()">☁️ Tallenna pilveen</button>
+                <button class="job-btn run-all-btn" onclick="runAllSteps()">▶️ Aja kaikki</button>
+            </div>
+            
+            <div style="margin-top: 30px; padding: 20px; background: rgba(255,255,255,0.05); border-radius: 12px;">
+                <h3 style="margin-bottom: 15px; color: #00d9ff;">⏰ Nykyiset ajastimet lämpöpumpussa</h3>
+                <button class="job-btn" onclick="loadDeviceTimer()" style="margin-bottom: 15px; background: linear-gradient(135deg, #667eea, #764ba2);">🔍 Hae laitteen ajastimet</button>
+                <div id="device-timer-display" style="color: #a0aec0; font-size: 0.9em;">Paina nappia hakeaksesi ajastimet...</div>
             </div>
         `;
         
@@ -1947,25 +1823,23 @@ async function loadDeviceTimer() {
     }
 }
 
-// Accordion toggle function
-function toggleAccordion(header) {
-    const accordionItem = header.parentElement;
-    const allItems = document.querySelectorAll('.accordion-item');
-    
-    // Close all other accordions
-    allItems.forEach(item => {
-        if (item !== accordionItem) {
-            item.classList.remove('active');
-        }
-    });
-    
-    // Toggle clicked accordion
-    accordionItem.classList.toggle('active');
-}
-
 // Start when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initDashboard);
 } else {
     initDashboard();
+}
+
+// Load reports when tab 4 is activated
+function loadReportsTab() {
+    console.log('[REPORTS] loadReportsTab() called');
+    const reportFrames = document.querySelectorAll('.report-frame[data-src]');
+    console.log('[REPORTS] Found', reportFrames.length, 'report frames');
+    reportFrames.forEach((iframe, i) => {
+        console.log('[REPORTS] Frame', i, 'data-src:', iframe.dataset.src, 'current src:', iframe.src);
+        if (!iframe.src && iframe.dataset.src) {
+            console.log('[REPORTS] Loading frame', i, 'with URL:', iframe.dataset.src);
+            iframe.src = iframe.dataset.src;
+        }
+    });
 }
