@@ -3555,7 +3555,7 @@ export default {
       }
     }
 
-    // Serve static files from /static directory
+    // Serve static files
     try {
       return await getAssetFromKV(
         {
@@ -3564,12 +3564,12 @@ export default {
         },
         {
           ASSET_NAMESPACE: env.__STATIC_CONTENT,
-          ASSET_MANIFEST: env.__STATIC_CONTENT_MANIFEST,
+          ASSET_MANIFEST: JSON.parse(env.__STATIC_CONTENT_MANIFEST || '{}'),
         }
       );
     } catch (e) {
-      // If the asset is not found, return 404
-      return new Response('Not found', { status: 404, headers: corsHeaders });
+      console.error('Asset error:', e.message);
+      return new Response('Not found: ' + e.message, { status: 404, headers: corsHeaders });
     }
   }
 };

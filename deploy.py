@@ -49,19 +49,23 @@ wrangler_path = find_wrangler_path()
 os.environ["PATH"] += os.pathsep + os.path.dirname(wrangler_path)
 
 
-print("[1/5] Kommitoidaan ja pusketaan kaikki projektin muutokset GitHubiin...")
-PROJECT_ROOT = os.path.dirname(__file__)
-git_commit_and_push(PROJECT_ROOT, "Auto deploy: kaikki muutokset")
+print("[1/6] Syncing web UI to ESP32 data folder...")
+shutil.rmtree(os.path.join(ESP32_DIR, "data"), ignore_errors=True)
+shutil.copytree(os.path.join(WEBUI_DIR), os.path.join(ESP32_DIR, "data"))
 
-print("[4/5] Uploading ESP32 firmware and filesystem...")
-run(["pio", "run", "-t", "upload"], cwd=ESP32_DIR)
-run(["pio", "run", "-t", "uploadfs"], cwd=ESP32_DIR)
-
-print("[5/5] Syncing web UI to Cloudflare Worker static assets...")
+print("[2/6] Syncing web UI to Cloudflare Worker static assets...")
 shutil.rmtree(os.path.join(CLOUDFLARE_DIR, "static"), ignore_errors=True)
 shutil.copytree(os.path.join(WEBUI_DIR), os.path.join(CLOUDFLARE_DIR, "static"))
 
-print("[6/6] Deploying Cloudflare Worker...")
+print("[3/6] Kommitoidaan ja pusketaan kaikki projektin muutokset GitHubiin...")
+PROJECT_ROOT = os.path.dirname(__file__)
+git_commit_and_push(PROJECT_ROOT, "Auto deploy: kaikki muutokset")
+
+print("[4/6] Uploading ESP32 firmware and filesystem...")
+run(["pio", "run", "-t", "upload"], cwd=ESP32_DIR)
+run(["pio", "run", "-t", "uploadfs"], cwd=ESP32_DIR)
+
+print("[5/6] Deploying Cloudflare Worker...")
 run(["npx", "wrangler", "deploy"], cwd=CLOUDFLARE_DIR)
 
 print("\n✓ Deployment complete. Web UI is now identical on ESP32 and Cloudflare.")
