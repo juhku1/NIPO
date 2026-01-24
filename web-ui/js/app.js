@@ -1,5 +1,5 @@
 // NIPO Dashboard - Full telemetry, prices, and schedules visualization
-// VERSION 2.1 - Added reports tab with scroll handler support
+// VERSION 2.2 - Reports open in fullscreen modal
 // Last updated: 2026-01-24
 
 let priceChart = null;
@@ -76,13 +76,6 @@ function initTabs() {
             savePreferences();
             // Scroll to top of page when changing tabs
             window.scrollTo(0, 0);
-            
-            // Load reports when navigating to tab 4 (reports tab)
-            console.log('[TAB-SWITCH] Switched to tab', index);
-            if (index === 4) {
-                console.log('[TAB-SWITCH] Tab 4 detected, calling loadReportsTab()');
-                loadReportsTab();
-            }
         }
     }
     
@@ -97,13 +90,6 @@ function initTabs() {
             updateTabIndicators();
             updateArrowStates();
             savePreferences();
-            
-            // Load reports when scrolling to tab 4
-            console.log('[TAB-SCROLL] Scrolled to tab', newTab);
-            if (newTab === 4) {
-                console.log('[TAB-SCROLL] Tab 4 detected, calling loadReportsTab()');
-                loadReportsTab();
-            }
         }
     });
     
@@ -1817,6 +1803,18 @@ async function loadDeviceTimer() {
         html += '</div>';
         displayEl.innerHTML = html;
         
+    } catch (error) {
+        console.error('[TIMER] Load failed:', error);
+        displayEl.innerHTML = `<p style="color: #ef4444;">❌ Virhe: ${error.message}</p>`;
+    }
+}
+
+// Start when DOM is ready
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDashboard);
+} else {
+    initDashboard();
+}
 
 // Report modal functions
 function openReport(url, title) {
@@ -1854,4 +1852,5 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
+
 
