@@ -21,6 +21,7 @@ export default {
           WHERE timestamp >= ? AND timestamp <= ?
           AND pwr IS NOT NULL
           ORDER BY timestamp ASC
+          LIMIT 2000
         `).bind(startTime, endTime).all();
         if (!telemetry.results || telemetry.results.length < 2) continue;
         const pwrDown = telemetry.results.find(t => t.pwr < 20);
@@ -68,15 +69,16 @@ export default {
       return cooldownEvents;
     }
 
-    async function getWarmupData(limit = 100) {
-      // Hae telemetriadata viimeiseltä 60 päivältä
-      const startTime = Math.floor(Date.now() / 1000) - (60 * 24 * 60 * 60);
+    async function getWarmupData(limit = 100, days = 60) {
+      // Hae telemetriadata halutulta aikaväliltä
+      const startTime = Math.floor(Date.now() / 1000) - (days * 24 * 60 * 60);
       
       const telemetryRaw = await env.DB.prepare(`
         SELECT timestamp, pwr, tep8, tep2, tep9
         FROM telemetry
         WHERE timestamp >= ?
         ORDER BY timestamp ASC
+        LIMIT 20000
       `).bind(startTime).all();
       
       if (!telemetryRaw.results || telemetryRaw.results.length < 100) return [];
@@ -210,10 +212,21 @@ export default {
     // --- RAPORTTIENDPOINTIT ---
 
     // GET /raportti - Optimointiraportti (teho vs. hinta analyysi)
+    // CORS ja iframe-tuki
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type'
+    };
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { headers: corsHeaders });
+    }
+
     if (url.pathname === '/raportti' && request.method === 'GET') {
       try {
         // Aikavälin valinta
-        const period = url.searchParams.get('period') || '3d';
+        const period = url.searchParams.get('period') || 'year';
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -235,19 +248,23 @@ export default {
         // Hae telemetria ja hinnat valitulta ajalta
         const startTime = Math.floor(Date.now() / 1000) - (days * 24 * 60 * 60);
         
+        // Rajoita datamäärää estääksesi workerin kaatumisen
+        const maxRows = 10000;
         const telemetryRes = await env.DB.prepare(`
           SELECT timestamp, pwr, tep8 
           FROM telemetry 
           WHERE timestamp >= ? AND pwr IS NOT NULL
-          ORDER BY timestamp ASC
-        `).bind(startTime).all();
+          ORDER BY timestamp DESC
+          LIMIT ?
+        `).bind(startTime, maxRows).all();
         
         const pricesRes = await env.DB.prepare(`
           SELECT timestamp, price 
           FROM prices 
           WHERE timestamp >= datetime(?, 'unixepoch')
-          ORDER BY timestamp ASC
-        `).bind(startTime).all();
+          ORDER BY timestamp DESC
+          LIMIT ?
+        `).bind(startTime, maxRows).all();
 
         // Yhdistä telemetria ja hinnat
         const telemetry = new Map();
@@ -529,11 +546,74 @@ export default {
       border-color: #667eea;
       color: #ffffff;
     }
+        
+        .heatmap-container {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 25px;
+            border-radius: 15px;
+            margin: 30px 0;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+        
+        .heatmap-container h2 {
+            font-size: 1.5em;
+            margin-bottom: 20px;
+            color: #60a5fa;
+        }
+        
+        .heatmap {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 2px;
+            margin-top: 15px;
+        }
+        
+        .heatmap th {
+            background: rgba(59, 130, 246, 0.2);
+            padding: 10px;
+            text-align: center;
+            font-size: 0.85em;
+            font-weight: 600;
+            color: #60a5fa;
+            border: none;
+        }
+        
+        .heatmap td {
+            padding: 12px 8px;
+            text-align: center;
+            font-weight: 600;
+            font-size: 0.9em;
+            border: none;
+            position: relative;
+            min-width: 60px;
+        }
+        
+        .heatmap .row-header {
+            background: rgba(59, 130, 246, 0.15);
+            color: #60a5fa;
+            font-weight: 600;
+            text-align: right;
+            padding-right: 12px;
+        }
+        
+        .heatmap .empty-cell {
+            background: rgba(255, 255, 255, 0.02);
+            color: #4a5568;
+            font-size: 0.75em;
+        }
+        
+        .heatmap .cell-count {
+            font-size: 0.7em;
+            color: rgba(255, 255, 255, 0.5);
+            display: block;
+            margin-top: 2px;
+        }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>⚡ Optimointiraportti</h1>
+    <div class="subtitle">Hintojen ja lämpötilojen analyysi (${periodLabels[period]})</div>
     
     <div class="nav-menu">
       <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
@@ -543,11 +623,10 @@ export default {
     </div>
     
     <div class="period-selector">
-      <label>Aikaväli:</label>
       <button class="period-btn ${period === '24h' ? 'active' : ''}" onclick="changePeriod('24h')">24h</button>
-      <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 pv</button>
+      <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 päivää</button>
       <button class="period-btn ${period === 'week' ? 'active' : ''}" onclick="changePeriod('week')">Viikko</button>
-      <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kk</button>
+      <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kuukausi</button>
       <button class="period-btn ${period === 'year' ? 'active' : ''}" onclick="changePeriod('year')">Vuosi</button>
       <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Max</button>
     </div>
@@ -756,7 +835,7 @@ export default {
 </html>`;
         
         return new Response(html, {
-          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
       } catch (error) {
         return new Response(`Virhe: ${error.message}`, {
@@ -770,7 +849,7 @@ export default {
     if (url.pathname === '/cooldown-raportti' && request.method === 'GET') {
       try {
         // Aikavälin valinta
-        const period = url.searchParams.get('period') || '3d';
+        const period = url.searchParams.get('period') || 'year';
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -780,6 +859,14 @@ export default {
           'max': 3650
         };
         const days = periodMap[period] || 3;
+        const periodLabels = {
+          '24h': '24 tuntia',
+          '3d': '3 päivää',
+          'week': 'Viikko',
+          'month': 'Kuukausi',
+          'year': 'Vuosi',
+          'max': 'Kaikki'
+        };
         const startTime = Math.floor(Date.now() / 1000) - (days * 24 * 60 * 60);
         
         const limit = parseInt(url.searchParams.get('limit') || '50');
@@ -803,6 +890,7 @@ export default {
             WHERE timestamp >= ? AND timestamp <= ?
             AND tep2 IS NOT NULL
             ORDER BY timestamp ASC
+            LIMIT 1000
           `).bind(startTime, endTime).all();
           
           if (telemetry.results && telemetry.results.length >= 2) {
@@ -1195,6 +1283,7 @@ export default {
 <body>
     <div class="container">
         <h1>❄️ Cooldown-raportti</h1>
+        <div class="subtitle">Lauhtumisen analyysi (${periodLabels[period]})</div>
         
         <div class="nav-menu">
             <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
@@ -1204,11 +1293,10 @@ export default {
         </div>
         
         <div class="period-selector">
-            <label>Aikaväli:</label>
             <button class="period-btn ${period === '24h' ? 'active' : ''}" onclick="changePeriod('24h')">24h</button>
-            <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 pv</button>
+            <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 päivää</button>
             <button class="period-btn ${period === 'week' ? 'active' : ''}" onclick="changePeriod('week')">Viikko</button>
-            <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kk</button>
+            <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kuukausi</button>
             <button class="period-btn ${period === 'year' ? 'active' : ''}" onclick="changePeriod('year')">Vuosi</button>
             <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Max</button>
         </div>
@@ -1644,7 +1732,7 @@ export default {
 </body>
 </html>`;
         return new Response(html, {
-          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
       } catch (error) {
         return new Response(`Virhe: ${error.message}`, {
@@ -1657,60 +1745,165 @@ export default {
     // GET /sulatus-raportti
     if (url.pathname === '/sulatus-raportti' && request.method === 'GET') {
       try {
-        // Hae st1-tilamuutokset viimeiseltä 7 päivältä
-        const daysBack = 7;
+        // Aikavälin valinta
+        const period = url.searchParams.get('period') || 'year';
+        const periodMap = {
+          '24h': 1,
+          '3d': 3,
+          'week': 7,
+          'month': 30,
+          'year': 365,
+          'max': 3650
+        };
+        const daysBack = periodMap[period] || 7;
+        const periodLabels = {
+          '24h': '24 tuntia',
+          '3d': '3 päivää',
+          'week': 'Viikko',
+          'month': 'Kuukausi',
+          'year': 'Vuosi',
+          'max': 'Kaikki'
+        };
+        
         const startTime = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
         
+        // Ryhmittele peräkkäiset samat tilat jaksoksi, katko jos yli 5 min tauko
         const stateChanges = await env.DB.prepare(`
           WITH state_changes AS (
             SELECT 
               timestamp,
               st1,
-              LAG(st1) OVER (ORDER BY timestamp) as prev_st1,
-              LAG(timestamp) OVER (ORDER BY timestamp) as prev_ts,
               tep8 as outdoor_temp,
               tep2 as storage_temp,
-              pwr
-            FROM telemetry 
-            WHERE st1 IS NOT NULL
-              AND timestamp > ?
+              pwr,
+              LAG(st1) OVER (ORDER BY timestamp) as prev_st1,
+              LAG(timestamp) OVER (ORDER BY timestamp) as prev_ts
+            FROM (
+              SELECT timestamp, st1, tep8, tep2, pwr
+              FROM telemetry 
+              WHERE st1 IS NOT NULL
+                AND timestamp > ?
+              ORDER BY timestamp DESC
+              LIMIT 10000
+            )
+            ORDER BY timestamp ASC
+          ),
+          islands AS (
+            SELECT 
+              timestamp,
+              st1,
+              outdoor_temp,
+              storage_temp,
+              pwr,
+              CASE 
+                WHEN st1 != prev_st1 OR (timestamp - prev_ts) > 300 THEN 1 
+                ELSE 0 
+              END as is_new_period
+            FROM state_changes
+          ),
+          island_groups AS (
+            SELECT 
+              timestamp,
+              st1,
+              outdoor_temp,
+              storage_temp,
+              pwr,
+              SUM(is_new_period) OVER (ORDER BY timestamp) as period_id
+            FROM islands
+          ),
+          periods AS (
+            SELECT 
+              st1,
+              MIN(timestamp) as start_time,
+              MAX(timestamp) as end_time,
+              (MAX(timestamp) - MIN(timestamp)) / 60.0 as duration_min,
+              AVG(outdoor_temp) as outdoor_temp,
+              AVG(storage_temp) as storage_temp,
+              AVG(pwr) as pwr,
+              COUNT(*) as num_readings
+            FROM island_groups
+            GROUP BY period_id, st1
+            HAVING COUNT(*) >= 2
           )
-          SELECT 
-            timestamp,
-            prev_st1,
-            st1,
-            (timestamp - prev_ts) / 60.0 as duration_min,
-            outdoor_temp,
-            storage_temp,
-            pwr
-          FROM state_changes
-          WHERE prev_st1 != st1
-          ORDER BY timestamp ASC
+          SELECT * FROM periods
+          WHERE duration_min >= 0.5
+          ORDER BY start_time ASC
         `).bind(startTime).all();
         
         // Analysoi jaksot
         const heatingPeriods = [];
         const defrostPeriods = [];
+        const defrostIntervals = [];
         
-        stateChanges.results.forEach(change => {
-          if (change.duration_min && change.outdoor_temp !== null) {
-            if (change.prev_st1 == 1) {
-              // Lämmitysjakso päättyi
-              heatingPeriods.push({
-                duration: change.duration_min,
-                outdoor_temp: change.outdoor_temp,
-                pwr: change.pwr || 0
-              });
-            } else if (change.prev_st1 == 4) {
-              // Sulatusjakso päättyi
-              defrostPeriods.push({
-                duration: change.duration_min,
-                outdoor_temp: change.outdoor_temp,
-                pwr: change.pwr || 0
+        let lastDefrostEnd = null;
+        let lastHeatingPwr = null;  // Tallenna edellisen lämmitysjakson PWR
+        
+        stateChanges.results.forEach(period => {
+          const st1 = String(period.st1);
+          
+          if (st1 === '1') {
+            // Lämmitysjakso
+            heatingPeriods.push({
+              duration: period.duration_min,
+              outdoor_temp: period.outdoor_temp,
+              pwr: period.pwr || 0,
+              start_time: period.start_time,
+              end_time: period.end_time
+            });
+            // Tallenna lämmityksen PWR - tämä aiheutti seuraavan sulatuksen!
+            lastHeatingPwr = period.pwr || 0;
+          } else if (st1 === '4') {
+            // Sulatusjakso
+            defrostPeriods.push({
+              duration: period.duration_min,
+              outdoor_temp: period.outdoor_temp,
+              pwr: period.pwr || 0,
+              start_time: period.start_time,
+              end_time: period.end_time
+            });
+            
+            // Laske aika edellisestä sulatuksesta (tämän alusta edellisen loppuun)
+            if (lastDefrostEnd !== null) {
+              const intervalMinutes = (period.start_time - lastDefrostEnd) / 60;
+              defrostIntervals.push({
+                interval: intervalMinutes,
+                outdoor_temp: period.outdoor_temp,
+                pwr: lastHeatingPwr,  // Käytä LÄMMITYKSEN PWR:ää, ei sulatuksen!
+                frequency_per_hour: 60 / intervalMinutes
               });
             }
+            lastDefrostEnd = period.end_time;
           }
         });
+        
+        // Heatmap: Ryhmittele sulatustiheys binneittäin (Ulkolämpö x PWR)
+        const tempBins = [-25, -20, -15, -10, -5, 0, 5, 10];
+        const pwrBins = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+        
+        const heatmapData = {};
+        defrostIntervals.forEach(interval => {
+          const tempBinIndex = tempBins.findIndex((t, i) => 
+            i < tempBins.length - 1 && interval.outdoor_temp >= t && interval.outdoor_temp < tempBins[i + 1]
+          );
+          const pwrBinIndex = pwrBins.findIndex((p, i) => 
+            i < pwrBins.length - 1 && interval.pwr >= p && interval.pwr < pwrBins[i + 1]
+          );
+          
+          if (tempBinIndex >= 0 && pwrBinIndex >= 0) {
+            const key = tempBinIndex + ',' + pwrBinIndex;
+            if (!heatmapData[key]) heatmapData[key] = [];
+            heatmapData[key].push(interval.frequency_per_hour);
+          }
+        });
+        
+        const heatmap = {};
+        for (const key in heatmapData) {
+          const values = heatmapData[key];
+          heatmap[key] = {
+            avg: values.reduce((a, b) => a + b, 0) / values.length,
+            count: values.length
+          };
+        }
         
         // Tilastot
         const avgHeatingDuration = heatingPeriods.length > 0 
@@ -1733,24 +1926,123 @@ export default {
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; color: #f0f0f0; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            min-height: 100vh; 
+            padding: 20px; 
+            color: #f0f0f0; 
+        }
         .container { max-width: 1400px; margin: 0 auto; }
-        h1 { font-size: 2.5em; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
-        .subtitle { font-size: 1.1em; opacity: 0.9; margin-bottom: 30px; }
+        h1 { 
+            font-size: 2.5em; 
+            margin-bottom: 10px; 
+            background: linear-gradient(135deg, #3b82f6 0%, #60a5fa 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .subtitle { font-size: 1.1em; opacity: 0.9; margin-bottom: 20px; color: #a0aec0; }
+        
+        .period-selector {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin: 20px 0;
+        }
+        
+        .period-btn {
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
+        }
+        
+        .period-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+        
+        .period-btn.active {
+            background: linear-gradient(135deg, #3b82f6 0%, #60a5fa 100%);
+            border-color: #3b82f6;
+        }
         
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-bottom: 30px; }
-        .stat-card { background: rgba(30, 41, 59, 0.4); padding: 20px; border-radius: 12px; backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .stat-card { 
+            background: rgba(255, 255, 255, 0.05); 
+            padding: 20px; 
+            border-radius: 12px; 
+            backdrop-filter: blur(10px); 
+            border: 1px solid rgba(59, 130, 246, 0.3); 
+            transition: all 0.3s ease;
+        }
+        .stat-card:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: #3b82f6;
+            transform: translateY(-2px);
+        }
         .stat-card h3 { font-size: 0.9em; color: #a0aec0; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .stat-card .value { font-size: 2em; font-weight: bold; color: #f97316; }
+        .stat-card .value { font-size: 2em; font-weight: bold; color: #60a5fa; }
         .stat-card .detail { font-size: 0.85em; color: #a0aec0; margin-top: 5px; }
         
-        .chart-container { background: rgba(30, 41, 59, 0.4); padding: 20px; border-radius: 12px; backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); margin-bottom: 20px; }
-        .chart-container h2 { font-size: 1.3em; margin-bottom: 15px; color: #f0f0f0; }
+        .chart-container { 
+            background: rgba(255, 255, 255, 0.05); 
+            padding: 20px; 
+            border-radius: 12px; 
+            backdrop-filter: blur(10px); 
+            border: 1px solid rgba(59, 130, 246, 0.2); 
+            margin-bottom: 20px; 
+        }
+        .chart-container h2 { font-size: 1.3em; margin-bottom: 15px; color: #60a5fa; }
         .chart-wrapper { position: relative; height: 400px; }
         
-        .data-table { background: rgba(30, 41, 59, 0.4); padding: 20px; border-radius: 12px; backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); margin-top: 30px; overflow-x: auto; }
+        .toggle-btn {
+            background: rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+            border: 2px solid rgba(59, 130, 246, 0.4);
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            margin: 20px 0;
+            display: block;
+            width: 100%;
+        }
+        
+        .toggle-btn:hover {
+            background: rgba(59, 130, 246, 0.3);
+            border-color: #3b82f6;
+            transform: translateY(-2px);
+        }
+        
+        .data-table { 
+            background: rgba(255, 255, 255, 0.05); 
+            padding: 20px; 
+            border-radius: 12px; 
+            backdrop-filter: blur(10px); 
+            border: 1px solid rgba(59, 130, 246, 0.2); 
+            margin-top: 20px; 
+            overflow-x: auto; 
+            display: none; 
+        }
+        .data-table.visible { display: block; }
         table { width: 100%; border-collapse: collapse; }
-        th { background: rgba(249, 115, 22, 0.2); padding: 12px; text-align: left; font-weight: 600; border-bottom: 2px solid #f97316; }
+        th { 
+            background: rgba(59, 130, 246, 0.2); 
+            padding: 12px; 
+            text-align: left; 
+            font-weight: 600; 
+            border-bottom: 2px solid #3b82f6;
+            color: #60a5fa;
+        }
         td { padding: 10px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
         tr:hover { background: rgba(255, 255, 255, 0.05); }
         
@@ -1778,12 +2070,107 @@ export default {
             border-color: #667eea;
             color: #ffffff;
         }
+        
+        .filter-controls {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 15px 20px;
+            border-radius: 12px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            margin: 20px 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .filter-controls label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-size: 0.95em;
+            color: #f0f0f0;
+        }
+        
+        .filter-controls input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+        
+        .filter-info {
+            margin-left: auto;
+            font-size: 0.85em;
+            color: #a0aec0;
+        }
+        
+        .heatmap-container {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 25px;
+            border-radius: 15px;
+            margin: 30px 0;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+        
+        .heatmap-container h2 {
+            font-size: 1.5em;
+            margin-bottom: 20px;
+            color: #60a5fa;
+        }
+        
+        .heatmap {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 2px;
+            margin-top: 15px;
+        }
+        
+        .heatmap th {
+            background: rgba(59, 130, 246, 0.2);
+            padding: 10px;
+            text-align: center;
+            font-size: 0.85em;
+            font-weight: 600;
+            color: #60a5fa;
+            border: none;
+        }
+        
+        .heatmap td {
+            padding: 12px 8px;
+            text-align: center;
+            font-weight: 600;
+            font-size: 0.9em;
+            border: none;
+            position: relative;
+            min-width: 60px;
+        }
+        
+        .heatmap .row-header {
+            background: rgba(59, 130, 246, 0.15);
+            color: #60a5fa;
+            font-weight: 600;
+            text-align: right;
+            padding-right: 12px;
+        }
+        
+        .heatmap .empty-cell {
+            background: rgba(255, 255, 255, 0.02);
+            color: #4a5568;
+            font-size: 0.75em;
+        }
+        
+        .heatmap .cell-count {
+            font-size: 0.7em;
+            color: rgba(255, 255, 255, 0.5);
+            display: block;
+            margin-top: 2px;
+        }
     </style>
 </head>
 <body>
     <div class="container">
         <h1>🧊 Sulatus-raportti</h1>
-        <div class="subtitle">Lämmitys- ja sulatussyklien analyysi (${daysBack} päivää)</div>
+        <div class="subtitle">Lämmitys- ja sulatussyklien analyysi (${periodLabels[period]})</div>
         
         <div class="nav-menu">
             <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
@@ -1792,11 +2179,33 @@ export default {
             <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
         </div>
         
+        <div class="period-selector">
+            <button class="period-btn ${period === '24h' ? 'active' : ''}" onclick="changePeriod('24h')">24h</button>
+            <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 päivää</button>
+            <button class="period-btn ${period === 'week' ? 'active' : ''}" onclick="changePeriod('week')">Viikko</button>
+            <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kuukausi</button>
+            <button class="period-btn ${period === 'year' ? 'active' : ''}" onclick="changePeriod('year')">Vuosi</button>
+            <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Max</button>
+        </div>
+        
+        <div class="filter-controls">
+            <label>
+                <input type="checkbox" id="filterOutliers" checked onchange="updateCharts()">
+                Jätä 3% ääriarvoista huomiotta
+            </label>
+            <span class="filter-info" id="filterInfo"></span>
+        </div>
+        
         <div class="stats-grid">
             <div class="stat-card">
                 <h3>Sulatuksia yhteensä</h3>
                 <div class="value">${defrostPeriods.length}</div>
                 <div class="detail">${heatingPeriods.length} lämmitysjaksoa</div>
+            </div>
+            <div class="stat-card">
+                <h3>Keskimääräinen sulatusväli</h3>
+                <div class="value">${defrostIntervals.length > 0 ? (defrostIntervals.reduce((s, p) => s + p.interval, 0) / defrostIntervals.length / 60).toFixed(1) : '0'} h</div>
+                <div class="detail">${defrostIntervals.length} intervallimittausta</div>
             </div>
             <div class="stat-card">
                 <h3>Keskimääräinen sulatusaika</h3>
@@ -1813,6 +2222,43 @@ export default {
                 <div class="value">${defrostPercentage.toFixed(1)}%</div>
                 <div class="detail">Heikentää tehoa</div>
             </div>
+        </div>
+        
+        <!-- Heatmap: Sulatustiheys per ulkolämpö ja PWR -->
+        <div class="heatmap-container">
+            <h2>🎯 Sulatustiheys: Ulkolämpötila × PWR</h2>
+            <p style="color: #a0aec0; font-size: 0.9em; margin-bottom: 15px;">Näyttää kuinka usein sulatuksia tapahtuu (sulatuksia/tunti) eri olosuhteissa. Vihreä = hyvä, punainen = paljon sulatuksia.</p>
+            <table class="heatmap">
+                <thead>
+                    <tr>
+                        <th>PWR \ Temp</th>
+                        ${tempBins.slice(0, -1).map((t, i) => `<th>${t} - ${tempBins[i+1]}°C</th>`).join('')}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${pwrBins.slice(0, -1).reverse().map((p, revIdx) => {
+                        const pwrIdx = pwrBins.length - 2 - revIdx;
+                        return `<tr>
+                            <th class="row-header">${pwrBins[pwrIdx]}-${pwrBins[pwrIdx+1]}%</th>
+                            ${tempBins.slice(0, -1).map((t, tempIdx) => {
+                                const key = `${tempIdx},${pwrIdx}`;
+                                const cell = heatmap[key];
+                                if (cell) {
+                                    const freq = cell.avg;
+                                    const hue = Math.max(0, Math.min(120, 120 - (freq * 60)));
+                                    const bgColor = `hsl(${hue}, 70%, 45%)`;
+                                    return `<td style="background: ${bgColor}; color: white;">
+                                        ${freq.toFixed(2)}
+                                        <span class="cell-count">(n=${cell.count})</span>
+                                    </td>`;
+                                } else {
+                                    return `<td class="empty-cell">-</td>`;
+                                }
+                            }).join('')}
+                        </tr>`;
+                    }).join('')}
+                </tbody>
+            </table>
         </div>
         
         <!-- Lämmitysjaksojen pituus vs. ulkolämpötila -->
@@ -1839,32 +2285,62 @@ export default {
             </div>
         </div>
         
-        <div class="data-table">
-            <h2 style="margin-bottom: 15px;">Tilamuutokset (${stateChanges.results.length} viimeisintä)</h2>
+        <!-- Sulatusjaksojen pituus vs. PWR -->
+        <div class="chart-container">
+            <h2>Sulatusjakson pituus eri PWR-tasoilla</h2>
+            <div class="chart-wrapper">
+                <canvas id="defrostPwrChart"></canvas>
+            </div>
+        </div>
+        
+        <!-- Sulatustiheys vs. ulkolämpötila -->
+        <div class="chart-container">
+            <h2>Sulatusten tiheys (sulatuksia/tunti) ulkolämpötilan mukaan</h2>
+            <div class="chart-wrapper">
+                <canvas id="defrostFrequencyChart"></canvas>
+            </div>
+        </div>
+        
+        <!-- Sulatustiheys vs. PWR -->
+        <div class="chart-container">
+            <h2>Sulatusten tiheys (sulatuksia/tunti) PWR-tason mukaan</h2>
+            <div class="chart-wrapper">
+                <canvas id="defrostFrequencyPwrChart"></canvas>
+            </div>
+        </div>
+        
+        <button class="toggle-btn" onclick="toggleRawData()">📋 Näytä raakadata (${stateChanges.results.length} jaksoa)</button>
+        
+        <div class="data-table" id="rawDataTable">
+            <h2 style="margin-bottom: 15px;">Jaksot</h2>
             <table>
                 <thead>
                     <tr>
-                        <th>Aika</th>
-                        <th>Muutos</th>
+                        <th>Alku</th>
+                        <th>Loppu</th>
+                        <th>Tila</th>
                         <th>Kesto</th>
                         <th>Ulkolämpö</th>
                         <th>Varaaja</th>
                         <th>PWR</th>
+                        <th>Mittauksia</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${stateChanges.results.map(row => {
-                      const date = new Date(row.timestamp * 1000);
-                      const stateLabel = row.prev_st1 == 1 ? 'Lämmitys' : row.prev_st1 == 4 ? 'Sulatus' : row.prev_st1;
-                      const newStateLabel = row.st1 == 1 ? 'Lämmitys' : row.st1 == 4 ? 'Sulatus' : row.st1;
+                      const startDate = new Date(row.start_time * 1000);
+                      const endDate = new Date(row.end_time * 1000);
+                      const stateLabel = row.st1 == 1 ? 'Lämmitys' : row.st1 == 4 ? 'Sulatus' : row.st1;
                       return `
                         <tr>
-                            <td>${date.toLocaleDateString('fi-FI')} ${date.toLocaleTimeString('fi-FI', {hour: '2-digit', minute: '2-digit'})}</td>
-                            <td><span class="state-${row.prev_st1}">${stateLabel}</span> → <span class="state-${row.st1}">${newStateLabel}</span></td>
+                            <td>${startDate.toLocaleDateString('fi-FI')} ${startDate.toLocaleTimeString('fi-FI', {hour: '2-digit', minute: '2-digit'})}</td>
+                            <td>${endDate.toLocaleTimeString('fi-FI', {hour: '2-digit', minute: '2-digit'})}</td>
+                            <td><span class="state-${row.st1}">${stateLabel}</span></td>
                             <td>${row.duration_min ? row.duration_min.toFixed(1) + ' min' : '-'}</td>
                             <td>${row.outdoor_temp !== null ? row.outdoor_temp.toFixed(1) + '°C' : '-'}</td>
                             <td>${row.storage_temp !== null ? row.storage_temp.toFixed(1) + '°C' : '-'}</td>
                             <td>${row.pwr !== null ? row.pwr.toFixed(0) + '%' : '-'}</td>
+                            <td>${row.num_readings || '-'}</td>
                         </tr>
                       `;
                     }).join('')}
@@ -1874,16 +2350,86 @@ export default {
     </div>
     
     <script>
-        const heatingPeriods = ${JSON.stringify(heatingPeriods)};
-        const defrostPeriods = ${JSON.stringify(defrostPeriods)};
+        const heatingPeriodsAll = ${JSON.stringify(heatingPeriods)};
+        const defrostPeriodsAll = ${JSON.stringify(defrostPeriods)};
+        const defrostIntervalsAll = ${JSON.stringify(defrostIntervals)};
+        
+        let heatingChart, defrostChart, heatingPwrChart, defrostPwrChart, defrostFrequencyChart, defrostFrequencyPwrChart;
+        
+        function changePeriod(period) {
+            window.location.href = '?period=' + period;
+        }
+        
+        function toggleRawData() {
+            const table = document.getElementById('rawDataTable');
+            table.classList.toggle('visible');
+        }
+        
+        function percentile(arr, p) {
+            if (arr.length === 0) return 0;
+            const sorted = arr.slice().sort((a, b) => a - b);
+            const index = (p / 100) * (sorted.length - 1);
+            const lower = Math.floor(index);
+            const upper = Math.ceil(index);
+            const weight = index % 1;
+            return sorted[lower] * (1 - weight) + sorted[upper] * weight;
+        }
+        
+        function filterOutliers(data, filterEnabled, valueKey = 'duration') {
+            if (!filterEnabled || data.length === 0) return data;
+            
+            const values = data.map(p => p[valueKey]);
+            const p1_5 = percentile(values, 1.5);
+            const p98_5 = percentile(values, 98.5);
+            
+            return data.filter(p => p[valueKey] >= p1_5 && p[valueKey] <= p98_5);
+        }
+        
+        function updateCharts() {
+            const filterEnabled = document.getElementById('filterOutliers').checked;
+            
+            const heatingPeriods = filterOutliers(heatingPeriodsAll, filterEnabled, 'duration');
+            const defrostPeriods = filterOutliers(defrostPeriodsAll, filterEnabled, 'duration');
+            const defrostIntervals = filterOutliers(defrostIntervalsAll, filterEnabled, 'interval');
+            
+            const heatingFiltered = heatingPeriodsAll.length - heatingPeriods.length;
+            const defrostFiltered = defrostPeriodsAll.length - defrostPeriods.length;
+            const intervalsFiltered = defrostIntervalsAll.length - defrostIntervals.length;
+            
+            if (filterEnabled) {
+                document.getElementById('filterInfo').textContent = 
+                    \`Suodatettu: \${heatingFiltered} lämmitys, \${defrostFiltered} sulatus, \${intervalsFiltered} väli\`;
+            } else {
+                document.getElementById('filterInfo').textContent = '';
+            }
+            
+            // Päivitä graafit
+            heatingChart.data.datasets[0].data = heatingPeriods.map(p => ({x: p.outdoor_temp, y: p.duration}));
+            heatingChart.update();
+            
+            defrostChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.outdoor_temp, y: p.duration}));
+            defrostChart.update();
+            
+            heatingPwrChart.data.datasets[0].data = heatingPeriods.map(p => ({x: p.pwr, y: p.duration}));
+            heatingPwrChart.update();
+            
+            defrostPwrChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.pwr, y: p.duration}));
+            defrostPwrChart.update();
+            
+            defrostFrequencyChart.data.datasets[0].data = defrostIntervals.map(p => ({x: p.outdoor_temp, y: p.frequency_per_hour}));
+            defrostFrequencyChart.update();
+            
+            defrostFrequencyPwrChart.data.datasets[0].data = defrostIntervals.map(p => ({x: p.pwr, y: p.frequency_per_hour}));
+            defrostFrequencyPwrChart.update();
+        }
         
         // Lämmitysjaksojen pituus vs. ulkolämpötila
-        new Chart(document.getElementById('heatingDurationChart'), {
+        heatingChart = new Chart(document.getElementById('heatingDurationChart'), {
             type: 'scatter',
             data: {
                 datasets: [{
                     label: 'Lämmitysjakso',
-                    data: heatingPeriods.map(p => ({x: p.outdoor_temp, y: p.duration})),
+                    data: heatingPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.duration})),
                     backgroundColor: 'rgba(34, 197, 94, 0.6)',
                     borderColor: 'rgba(34, 197, 94, 1)',
                     pointRadius: 5
@@ -1916,12 +2462,12 @@ export default {
         });
         
         // Sulatusjaksojen pituus vs. ulkolämpötila
-        new Chart(document.getElementById('defrostDurationChart'), {
+        defrostChart = new Chart(document.getElementById('defrostDurationChart'), {
             type: 'scatter',
             data: {
                 datasets: [{
                     label: 'Sulatusjakso',
-                    data: defrostPeriods.map(p => ({x: p.outdoor_temp, y: p.duration})),
+                    data: defrostPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.duration})),
                     backgroundColor: 'rgba(59, 130, 246, 0.6)',
                     borderColor: 'rgba(59, 130, 246, 1)',
                     pointRadius: 5
@@ -1954,12 +2500,12 @@ export default {
         });
         
         // Lämmitysjaksojen pituus vs. PWR
-        new Chart(document.getElementById('heatingPwrChart'), {
+        heatingPwrChart = new Chart(document.getElementById('heatingPwrChart'), {
             type: 'scatter',
             data: {
                 datasets: [{
                     label: 'Lämmitysjakso',
-                    data: heatingPeriods.map(p => ({x: p.pwr, y: p.duration})),
+                    data: heatingPeriodsAll.map(p => ({x: p.pwr, y: p.duration})),
                     backgroundColor: 'rgba(249, 115, 22, 0.6)',
                     borderColor: 'rgba(249, 115, 22, 1)',
                     pointRadius: 5
@@ -1990,12 +2536,129 @@ export default {
                 }
             }
         });
+        
+        // Sulatusjaksojen pituus vs. PWR
+        defrostPwrChart = new Chart(document.getElementById('defrostPwrChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Sulatusjakso',
+                    data: defrostPeriodsAll.map(p => ({x: p.pwr, y: p.duration})),
+                    backgroundColor: 'rgba(14, 165, 233, 0.6)',
+                    borderColor: 'rgba(14, 165, 233, 1)',
+                    pointRadius: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => \`\${ctx.parsed.y.toFixed(1)} min @ PWR \${ctx.parsed.x.toFixed(0)}%\`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Jakson pituus (min)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // Sulatustiheys vs. ulkolämpötila
+        defrostFrequencyChart = new Chart(document.getElementById('defrostFrequencyChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Sulatustiheys',
+                    data: defrostIntervalsAll.map(p => ({x: p.outdoor_temp, y: p.frequency_per_hour})),
+                    backgroundColor: 'rgba(236, 72, 153, 0.6)',
+                    borderColor: 'rgba(236, 72, 153, 1)',
+                    pointRadius: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => \`\${ctx.parsed.y.toFixed(2)} sulatusta/h @ \${ctx.parsed.x.toFixed(1)}°C\`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Sulatuksia tunnissa', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // Sulatustiheys vs. PWR
+        defrostFrequencyPwrChart = new Chart(document.getElementById('defrostFrequencyPwrChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Sulatustiheys',
+                    data: defrostIntervalsAll.map(p => ({x: p.pwr, y: p.frequency_per_hour})),
+                    backgroundColor: 'rgba(168, 85, 247, 0.6)',
+                    borderColor: 'rgba(168, 85, 247, 1)',
+                    pointRadius: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => \`\${ctx.parsed.y.toFixed(2)} sulatusta/h @ PWR \${ctx.parsed.x.toFixed(0)}%\`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Sulatuksia tunnissa', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // Alusta suodatus
+        updateCharts();
     </script>
 </body>
 </html>`;
 
         return new Response(html, {
-          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
       } catch (error) {
         console.error('Sulatus report error:', error);
@@ -2010,7 +2673,7 @@ export default {
     if (url.pathname === '/warmup-raportti' && request.method === 'GET') {
       try {
         // Aikavälin valinta
-        const period = url.searchParams.get('period') || '3d';
+        const period = url.searchParams.get('period') || 'year';
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -2030,11 +2693,9 @@ export default {
         };
 
         const limit = parseInt(url.searchParams.get('limit') || '1000');
-        const allData = await getWarmupData(limit);
+        const data = await getWarmupData(limit, days);
         
-        // Suodata aikavälin mukaan
-        const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
-        const data = allData.filter(d => new Date(d.heating_start).getTime() >= cutoffTime);
+        // Data on jo suodatettu oikealle aikavälille getWarmupData:ssa
         
         // Kvartiilitilastot lämpötilan nousulle
         const tempRises = data.map(d => d.temp_rise || 0).filter(v => v > 0).sort((a, b) => a - b);
@@ -2082,6 +2743,7 @@ export default {
             WHERE timestamp >= ? AND timestamp <= ?
             AND tep2 IS NOT NULL
             ORDER BY timestamp ASC
+            LIMIT 1000
           `).bind(startTs, endTs).all();
           
           if (telemetry.results && telemetry.results.length > 0) {
@@ -2373,6 +3035,7 @@ export default {
     <div class="container">
         <div class="header">
             <h1>🔥 Warmup-raportti</h1>
+            <div class="subtitle">Varaajan lämpenemisen analyysi (${periodLabels[period]})</div>
             
             <div class="nav-menu">
                 <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
@@ -2387,7 +3050,7 @@ export default {
                 <button class="period-btn ${period === 'week' ? 'active' : ''}" onclick="changePeriod('week')">Viikko</button>
                 <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kuukausi</button>
                 <button class="period-btn ${period === 'year' ? 'active' : ''}" onclick="changePeriod('year')">Vuosi</button>
-                <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Kaikki</button>
+                <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Max</button>
             </div>
         </div>
         
@@ -3212,7 +3875,7 @@ export default {
 </body>
 </html>`;
         return new Response(html, {
-          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
       } catch (error) {
         console.error('Warmup report error:', error);
@@ -3297,6 +3960,11 @@ export default {
           headers: { 'Content-Type': 'application/json' }
         });
       }
+    }
+
+    // --- Juuripolku redirect ---
+    if (url.pathname === '/') {
+      return Response.redirect(url.origin + '/raportti', 302);
     }
 
     // --- Fallback ---
