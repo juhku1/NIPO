@@ -843,3 +843,183 @@ ORDER BY timestamp ASC LIMIT 1
    - Lisää `estimate_cooldown_time()` funktio
    - Käytä mallista saatuja kertoimia
    - Testaa reaaliaikaisesti
+
+---
+
+## 14. Cooldown- ja Warmup-mallien hyödyntäminen optimoinnissa
+
+### 14.1 Mitä mallit antavat meille?
+
+Olemme keränneet dataa cooldown- ja warmup-jaksoista ja rakentaneet kaksi tärkeää matemaattista mallia:
+
+**Cooldown-malli (Jäähtyminen):**
+```
+dT/dt = -k × (T_varaaja - T_ulko)
+
+Missä:
+- dT/dt = Lämpötilan laskun nopeus (°C/h)
+- k = Lämpöhäviökerroin (tyypillisesti 0.015-0.025 per tunti)
+- T_varaaja = Varaajan lämpötila (°C)
+- T_ulko = Ulkolämpötila (°C)
+```
+
+**Warmup-malli (Lämmitys):**
+```
+dT/dt = P_lämmitys - k × (T_varaaja - T_ulko)
+
+Missä:
+- dT/dt = Lämmityksen nopeus (°C/h)
+- P_lämmitys = Lämpöpumpun nettoteho varaajalle (°C/h)
+- k = Sama lämpöhäviökerroin kuin cooldownissa
+- (T_varaaja - T_ulko) = Lämpötilaero
+```
+
+**API-päätepiirteet:**
+- `/warmup-raportti` - Näyttää lämmitysjaksot ja regression
+- `/cooldown-raportti` - Näyttää jäähtymis jaksot ja regression
+
+### 14.2 Konkreettiset säästöarviot
+
+**Pienimmät parannukset (konservatiivinen):**
+1. Lämmitysikkunan optimointi: **4-5€/vuosi**
+2. Ennakoiva ylilämmitys: **30-40€/vuosi**
+3. Yksittäisten piikkien väistö: **50-70€/vuosi**
+
+**Yhteensä: 85-115€/vuosi**
+
+**Realistiset parannukset (aktiivisella optimoinnilla):**
+1. Lämmitysikkunan optimointi: **10-15€/vuosi**
+2. Ennakoiva ylilämmitys: **60-80€/vuosi**
+3. Piikkien väistö: **100-150€/vuosi**
+4. Dynaaminen setpoint (lämmitä 47°C vs. 45°C halvalla): **20-30€/vuosi**
+
+**Yhteensä: 190-275€/vuosi**
+
+**Parhaat parannukset (täydellisellä ennustuksella):**
+- Jos lisätään **sääennuste** (huomenna kylmä → lämmitä tänään enemmän)
+- Jos lisätään **käyttötottumukset** (tiistaisin enemmän kulutusta)
+- Jos lisätään **spot-hintaennusteet** (Nord Pool pattern recognition)
+
+**Yhteensä: 300-400€/vuosi**
+
+---
+
+### 14.3 Koneoppiminen ja AI - Kannattaako?
+
+**KYLLÄ, mutta vaiheittain!**
+
+#### Vaihe 1: Yksinkertainen ML (SUOSITUS - Aloita tästä)
+
+**Lineaarinen regressio tai Random Forest:**
+- Yksinkertainen toteuttaa (Python + scikit-learn)
+- Toimii pienelläkin datamäärällä (50-100 näytettä)
+- Helppo ymmärtää ja debugata
+- Ennusta cooldown/warmup aikoja tarkemmin
+
+**Esimerkki:**
+```python
+from sklearn.ensemble import RandomForestRegressor
+
+# Kerää dataa
+X = [[outdoor_temp, storage_temp, setpoint_drop], ...]
+y = [cooldown_minutes, ...]
+
+# Treenaa malli
+model = RandomForestRegressor(n_estimators=100)
+model.fit(X, y)
+
+# Ennusta
+prediction = model.predict([[-20, 45, -1.5]])
+```
+
+#### Vaihe 2: Virheanalyysi (1-2kk kuluttua)
+
+**Analysoi menneitä optimointipäätöksiä:**
+- Milloin lämmitys osui piikkiin (virhe!)
+- Milloin missattiin halpa ikkuna (virhe!)
+- Opi patterneista: "Keskiviikkoisin klo 12 aina piikki"
+
+**API:**
+```
+POST /api/log-optimization-error
+GET /api/optimization-insights?days=7
+```
+
+#### Vaihe 3: LSTM/Transformer (6+ kk kuluttua)
+
+**Syvä oppiminen:**
+- Vaatii PALJON dataa (≥1 vuosi)
+- Monimutkainen toteuttaa
+- Ennustaa hintapiikkejä ja käyttötottumuksia
+- **Vasta kun Vaihe 1 ja 2 toimivat hyvin!**
+
+---
+
+### 14.4 Tarvittavat toteutukset
+
+**API (Cloudflare Worker):**
+1. `GET /api/optimization-models` - Palauttaa k-kertoimet
+2. `POST /api/simulate-optimization` - Simuloi optimointipäätöstä
+3. `POST /api/log-optimization-error` - Logaa virheet
+4. `GET /api/optimization-insights` - Analyysi virheistä
+
+**ESP32 (Optimizer.cpp):**
+1. `estimateCooldownTime()` - Laske jäähtymisaika
+2. `estimateHeatingTime()` - Laske lämmitysaika
+3. `calculateOptimalSetpoint()` - Dynaaminen setpoint 40-47°C
+4. `shouldAvoidUpcomingSpike()` - Piikkien väistö
+
+**Python-skripti:**
+1. Kerää dataa D1:stä
+2. Treenaa ML-malli viikoittain
+3. Tallentaa kertoimet takaisin API:in
+
+---
+
+### 14.5 Toteutusjärjestys
+
+**Vaihe 1 (Nyt - 2 viikkoa):**
+- ✅ Cooldown-malli valmis (raportti käytössä)
+- ✅ Warmup-malli valmis (raportti käytössä)
+- ⏳ API: `/api/optimization-models`
+- ⏳ ESP32: Käytä malleja päätöksenteossa
+
+**Vaihe 2 (2-4 viikkoa):**
+- ⏳ Lookahead-optimointi (katso 6h eteenpäin)
+- ⏳ Dynaaminen setpoint (40-47°C)
+- ⏳ Piikkien väistö -logiikka
+- ⏳ Todellisten säästöjen mittaus
+
+**Vaihe 3 (1-2 kuukautta):**
+- ⏳ Virheloggaus ja analysointi
+- ⏳ ML-malli (Python + scikit-learn)
+- ⏳ Automaattinen mallin päivitys viikoittain
+
+**Vaihe 4 (3-6 kuukautta):**
+- ⏳ Käyttötottumusten oppiminen
+- ⏳ Sääennusteiden hyödyntäminen
+- ⏳ Spot-hintaennusteet
+- ⏳ Harkitse LSTM:ää jos dataa riittävästi
+
+---
+
+### 14.6 Yhteenveto
+
+**Mitä saavutetaan:**
+- Ennakoiva ylilämmitys (väistä kalliit tunnit)
+- Lämmitysikkunan optimointi (tiedä kesto etukäteen)
+- Piikkien väistö (laske tarvittava setpoint)
+- Dynaaminen setpoint (40-47°C hinnoista riippuen)
+
+**Säästöt:**
+- Konservatiivinen: **98€/vuosi**
+- Realistinen: **220€/vuosi**
+- Paras (+ AI): **366€/vuosi**
+
+**Koneoppiminen:**
+- Vaihe 1: Lineaarinen regressio (ALOITA TÄSTÄ)
+- Vaihe 2: Virheanalyysi
+- Vaihe 3: LSTM (vasta kun ≥1 vuosi dataa)
+
+**Seuraava askel:**
+Toteuta `/api/optimization-models` endpoint → ESP32 voi käyttää k-kertoimia päätöksenteossa.

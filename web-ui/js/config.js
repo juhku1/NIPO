@@ -5,11 +5,11 @@ const isLocalESP32 = window.location.hostname.match(/^192\.168\.|^10\.|^172\.(1[
                      window.location.hostname === 'esp32.local';
 
 // Current data (telemetry, prices) from local or hosted
-const API_BASE = isLocalESP32 ? '/api' : 'https://telemetri-api.juhku1.workers.dev/api';
+const API_BASE = isLocalESP32 ? '/api' : 'https://nipo.juhku1.workers.dev/api';
 
 // History and schedules ALWAYS from Cloudflare (ESP32 doesn't store these)
-const HISTORY_API_BASE = 'https://telemetri-api.juhku1.workers.dev/api';
-const SCHEDULES_API_BASE = 'https://telemetri-api.juhku1.workers.dev/api';
+const HISTORY_API_BASE = 'https://nipo.juhku1.workers.dev/api';
+const SCHEDULES_API_BASE = 'https://nipo.juhku1.workers.dev/api';
 
 console.log('[CONFIG] Running on:', isLocalESP32 ? 'ESP32 (local)' : 'Cloudflare (hosted)');
 console.log('[CONFIG] Current data API:', API_BASE);

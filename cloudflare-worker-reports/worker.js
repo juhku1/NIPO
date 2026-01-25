@@ -69,81 +69,141 @@ export default {
     }
 
     async function getWarmupData(limit = 100) {
-      const schedules = await env.DB.prepare(`
-        SELECT id, date, start, end, duration_hours, avg_price
-        FROM schedules
-        ORDER BY start DESC
-        LIMIT 500
-      `).all();
-      if (!schedules.results || schedules.results.length === 0) return [];
-      const warmupEvents = [];
-      for (const schedule of schedules.results) {
-        const warmupStartTime = new Date(schedule.end).getTime() / 1000;
-        const searchEndTime = warmupStartTime + (8 * 3600);
-        const telemetry = await env.DB.prepare(`
-          SELECT timestamp, pwr, tep8, tep2, tep9
-          FROM telemetry
-          WHERE timestamp >= ? AND timestamp <= ?
-          AND tep2 IS NOT NULL AND tep9 IS NOT NULL
-          ORDER BY timestamp ASC
-        `).bind(warmupStartTime, searchEndTime).all();
-        if (!telemetry.results || telemetry.results.length < 5) continue;
-        const startTemp = telemetry.results[0].tep2;
-        const startSetpoint = telemetry.results[0].tep9;
-        const maxSetpoint = Math.max(...telemetry.results.map(t => t.tep9));
-        const setpointRise = maxSetpoint - startSetpoint;
-        if (setpointRise < 3) continue;
-        let warmupEndIndex = telemetry.results.length - 1;
-        let foundSetpointDrop = false;
-        for (let i = 1; i < telemetry.results.length; i++) {
-          if (telemetry.results[i].tep9 < startSetpoint - 2) {
-            warmupEndIndex = i - 1;
-            foundSetpointDrop = true;
-            break;
-          }
+      // Hae telemetriadata viimeiseltä 60 päivältä
+      const startTime = Math.floor(Date.now() / 1000) - (60 * 24 * 60 * 60);
+      
+      const telemetryRaw = await env.DB.prepare(`
+        SELECT timestamp, pwr, tep8, tep2, tep9
+        FROM telemetry
+        WHERE timestamp >= ?
+        ORDER BY timestamp ASC
+      `).bind(startTime).all();
+      
+      if (!telemetryRaw.results || telemetryRaw.results.length < 100) return [];
+      
+      // Aggregoi data 1-minuutin ikkunoihin (koska kentät ovat eri riveillä)
+      const timeWindow = 60;
+      const aggregated = new Map();
+      
+      for (const row of telemetryRaw.results) {
+        const windowStart = Math.floor(row.timestamp / timeWindow) * timeWindow;
+        if (!aggregated.has(windowStart)) {
+          aggregated.set(windowStart, { timestamp: windowStart, pwr: null, tep8: null, tep2: null, tep9: null });
         }
-        if (!foundSetpointDrop) {
-          let maxTemp = startTemp;
-          telemetry.results.forEach((t, idx) => {
-            if (t.tep2 > maxTemp) {
-              maxTemp = t.tep2;
-              warmupEndIndex = idx;
-            }
-          });
-        }
-        const firstHeating = telemetry.results[0];
-        const lastHeating = telemetry.results[warmupEndIndex];
-        const warmupSeconds = lastHeating.timestamp - firstHeating.timestamp;
-        const warmupHours = warmupSeconds / 3600;
-        const warmupMinutes = warmupSeconds / 60;
-        if (warmupMinutes < 10) continue;
-        const endTemp = lastHeating.tep2;
-        const tempRise = startTemp && endTemp ? endTemp - startTemp : null;
-        const warmupRate = tempRise && warmupHours > 0
-          ? tempRise / warmupHours
-          : null;
-        const avgPower = telemetry.results
-          .filter(t => t.pwr > 50)
-          .reduce((sum, t) => sum + t.pwr, 0) / 
-          telemetry.results.filter(t => t.pwr > 50).length;
-        warmupEvents.push({
-          schedule_id: schedule.id,
-          period_start: schedule.start,
-          period_end: schedule.end,
-          heating_start: new Date(firstHeating.timestamp * 1000).toISOString(),
-          heating_end: new Date(lastHeating.timestamp * 1000).toISOString(),
-          warmup_duration_h: parseFloat(warmupHours.toFixed(2)),
-          outdoor_temp: firstHeating.tep8,
-          storage_temp_start: startTemp,
-          storage_temp_end: endTemp,
-          temp_rise: tempRise ? parseFloat(tempRise.toFixed(2)) : null,
-          warmup_rate_c_per_h: warmupRate ? parseFloat(warmupRate.toFixed(2)) : null,
-          avg_power: avgPower ? parseFloat(avgPower.toFixed(0)) : null,
-          avg_price: schedule.avg_price,
-          duration_hours: schedule.duration_hours
-        });
-        if (warmupEvents.length >= limit) break;
+        const entry = aggregated.get(windowStart);
+        if (row.pwr !== null) entry.pwr = row.pwr;
+        if (row.tep8 !== null) entry.tep8 = row.tep8;
+        if (row.tep2 !== null) entry.tep2 = row.tep2;
+        if (row.tep9 !== null) entry.tep9 = row.tep9;
       }
+      
+      const telemetry = Array.from(aggregated.values())
+        .filter(t => t.tep9 !== null && t.tep2 !== null)
+        .sort((a, b) => a.timestamp - b.timestamp);
+      
+      const warmupEvents = [];
+      const debugInfo = {
+        totalDataPoints: telemetry.length,
+        setpointRises: 0,
+        setpointRises1C: 0,
+        setpointRises15C: 0,
+        insufficientData: 0,
+        success: 0
+      };
+      
+      // Etsi kohdat missä pyyntikäyrä nousee ≥3°C
+      for (let i = 1; i < telemetry.length - 1; i++) {
+        const prevSetpoint = telemetry[i - 1].tep9;
+        const currSetpoint = telemetry[i].tep9;
+        const setpointRise = currSetpoint - prevSetpoint;
+        
+        // Debug: laske eri kynnykset
+        if (setpointRise >= 1) debugInfo.setpointRises1C++;
+        if (setpointRise >= 1.5) debugInfo.setpointRises15C++;
+        
+        // Jos pyyntikäyrä nousee vähintään 3°C
+        if (setpointRise >= 3) {
+          debugInfo.setpointRises++;
+          
+          const warmupStartTime = telemetry[i].timestamp;
+          const warmupEndTime = warmupStartTime + (30 * 60); // 30 min
+          
+          // Kerää 30 min data
+          const warmupData = telemetry.filter(t => 
+            t.timestamp >= warmupStartTime && 
+            t.timestamp <= warmupEndTime &&
+            t.tep2 !== null
+          );
+          
+          if (warmupData.length < 3) {
+            debugInfo.insufficientData++;
+            continue;
+          }
+          
+          // Varmistus: tarkista että pyyntikäyrä ei putoa takaisin 15 min sisällä
+          const checkTime = warmupStartTime + (15 * 60);
+          const setpointAfter15min = telemetry.find(t => 
+            t.timestamp >= checkTime && 
+            t.timestamp <= warmupEndTime &&
+            t.tep9 !== null
+          );
+          
+          if (setpointAfter15min && setpointAfter15min.tep9 < currSetpoint - 1) {
+            debugInfo.insufficientData++; // Pyyntikäyrä putosi takaisin, ei oikea warmup
+            continue;
+          }
+          
+          const warmupEnd = warmupData[warmupData.length - 1];
+          const actualDurationMin = (warmupEnd.timestamp - warmupStartTime) / 60;
+          const actualDurationH = actualDurationMin / 60;
+          
+          const startTemp = warmupData[0].tep2;
+          const endTemp = warmupEnd.tep2;
+          const tempRise = endTemp - startTemp;
+          
+          if (tempRise < 1) continue; // Liian pieni nousu
+          
+          const warmupRate = actualDurationH > 0 ? tempRise / actualDurationH : null;
+          
+          // Laske keskiteho (PWR on prosentteja 0-100%)
+          const powerReadings = warmupData.filter(t => t.pwr !== null && t.pwr > 10);
+          const avgPower = powerReadings.length > 0
+            ? powerReadings.reduce((sum, t) => sum + t.pwr, 0) / powerReadings.length
+            : null;
+          
+          // Laske nettoteho: P_netto = lämmitysnopeus + häviöt
+          const k_coefficient = 0.020;
+          const avgStorageTemp = (startTemp + endTemp) / 2;
+          const temp_diff = avgStorageTemp - warmupData[0].tep8;
+          const heat_loss_rate = k_coefficient * temp_diff;
+          const net_heating_power = warmupRate ? warmupRate + heat_loss_rate : null;
+          
+          debugInfo.success++;
+          
+          warmupEvents.push({
+            heating_start: new Date(warmupStartTime * 1000).toISOString(),
+            heating_end: new Date(warmupEnd.timestamp * 1000).toISOString(),
+            warmup_duration_h: parseFloat(actualDurationH.toFixed(2)),
+            outdoor_temp: warmupData[0].tep8,
+            storage_temp_start: startTemp,
+            storage_temp_end: endTemp,
+            temp_rise: parseFloat(tempRise.toFixed(2)),
+            warmup_rate_c_per_h: warmupRate ? parseFloat(warmupRate.toFixed(2)) : null,
+            avg_power: avgPower ? parseFloat(avgPower.toFixed(0)) : null,
+            setpoint_rise: parseFloat(setpointRise.toFixed(1)),
+            temp_diff: parseFloat(temp_diff.toFixed(2)),
+            heat_loss_rate: parseFloat(heat_loss_rate.toFixed(2)),
+            net_heating_power: net_heating_power ? parseFloat(net_heating_power.toFixed(2)) : null
+          });
+          
+          if (warmupEvents.length >= limit) break;
+          
+          // Hyppää yli tämä warmup-jakso ettemme laske samaa kahteen kertaan
+          i += Math.floor(30 * 60 / timeWindow);
+        }
+      }
+      
+      console.log('Warmup debug:', debugInfo);
       return warmupEvents;
     }
 
@@ -277,6 +337,22 @@ export default {
         const avgTep8 = tempsWithTep8.length > 0 
           ? (tempsWithTep8.reduce((s, m) => s + m.tep8, 0) / tempsWithTep8.length).toFixed(1) 
           : 'N/A';
+
+        // Liukuva keskiarvo teholle (2h) jos aikaväli >= 3 päivää
+        const useSmoothPower = days >= 3;
+        let powerData = merged.map(m => m.power);
+        
+        if (useSmoothPower) {
+          const windowMs = 2 * 60 * 60 * 1000; // 2 tuntia
+          powerData = merged.map((m, idx) => {
+            const windowStart = m.timeMs - windowMs;
+            const windowEnd = m.timeMs + windowMs;
+            const windowPoints = merged.filter(p => p.timeMs >= windowStart && p.timeMs <= windowEnd);
+            if (windowPoints.length === 0) return m.power;
+            const sum = windowPoints.reduce((s, p) => s + p.power, 0);
+            return sum / windowPoints.length;
+          });
+        }
 
         // Ongelmat
         const problems = [];
@@ -563,8 +639,8 @@ export default {
         labels: ${JSON.stringify(merged.map(m => m.time))},
         datasets: [
           {
-            label: 'Teho (W)',
-            data: ${JSON.stringify(merged.map(m => m.power))},
+            label: 'Teho (W)${useSmoothPower ? ' - 2h liukuva keskiarvo' : ''}',
+            data: ${JSON.stringify(powerData)},
             borderColor: '#00d9ff',
             backgroundColor: 'rgba(0, 217, 255, 0.1)',
             borderWidth: 2,
@@ -586,6 +662,18 @@ export default {
         responsive: true,
         interaction: { mode: 'index', intersect: false },
         plugins: {
+          tooltip: {
+            callbacks: {
+              title: function(context) {
+                const date = new Date(context[0].label);
+                const day = date.getDate();
+                const month = date.getMonth() + 1;
+                const hours = String(date.getHours()).padStart(2, '0');
+                const minutes = String(date.getMinutes()).padStart(2, '0');
+                return day + '.' + month + '. ' + hours + ':' + minutes;
+              }
+            }
+          },
           legend: {
             labels: { color: '#ffffff' }
           }
@@ -608,7 +696,27 @@ export default {
             grid: { drawOnChartArea: false }
           },
           x: {
-            ticks: { color: '#a0aec0' },
+            type: 'time',
+            time: {
+              unit: 'hour',
+              displayFormats: {
+                hour: 'd.M. HH:mm',
+                day: 'd.M.'
+              }
+            },
+            min: ${JSON.stringify(merged[0].time)},
+            max: ${JSON.stringify(merged[merged.length - 1].time)},
+            ticks: { 
+              color: '#a0aec0',
+              callback: function(value, index, ticks) {
+                const date = new Date(value);
+                const day = date.getDate();
+                const month = date.getMonth() + 1;
+                const hours = String(date.getHours()).padStart(2, '0');
+                const minutes = String(date.getMinutes()).padStart(2, '0');
+                return day + '.' + month + '. ' + hours + ':' + minutes;
+              }
+            },
             grid: { color: 'rgba(255, 255, 255, 0.05)' }
           }
         }
@@ -854,8 +962,12 @@ export default {
             padding: 20px;
             border-radius: 10px;
             margin: 20px 0;
+            min-height: 500px;
         }
-        canvas { max-height: 500px; }
+        .chart-container canvas { 
+            height: 500px !important;
+            max-height: 500px; 
+        }
         .toggle-btn {
             display: inline-block;
             margin: 20px 0;
@@ -1488,35 +1600,167 @@ export default {
     // GET /warmup-raportti
     if (url.pathname === '/warmup-raportti' && request.method === 'GET') {
       try {
+        // Aikavälin valinta
+        const period = url.searchParams.get('period') || '3d';
+        const periodMap = {
+          '24h': 1,
+          '3d': 3,
+          'week': 7,
+          'month': 30,
+          'year': 365,
+          'max': 3650
+        };
+        const days = periodMap[period] || 3;
+        const periodLabels = {
+          '24h': '24 tuntia',
+          '3d': '3 päivää',
+          'week': 'Viikko',
+          'month': 'Kuukausi',
+          'year': 'Vuosi',
+          'max': 'Kaikki'
+        };
+
         const limit = parseInt(url.searchParams.get('limit') || '1000');
-        const data = await getWarmupData(limit);
+        const allData = await getWarmupData(limit);
+        
+        // Suodata aikavälin mukaan
+        const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
+        const data = allData.filter(d => new Date(d.heating_start).getTime() >= cutoffTime);
+        
+        // Kvartiilitilastot lämpötilan nousulle
+        const tempRises = data.map(d => d.temp_rise || 0).filter(v => v > 0).sort((a, b) => a - b);
+        const tempRiseStats = tempRises.length > 0 ? {
+          min: tempRises[0].toFixed(1),
+          q1: tempRises[Math.floor(tempRises.length * 0.25)].toFixed(1),
+          median: tempRises[Math.floor(tempRises.length * 0.5)].toFixed(1),
+          q3: tempRises[Math.floor(tempRises.length * 0.75)].toFixed(1),
+          max: tempRises[tempRises.length - 1].toFixed(1),
+          avg: (tempRises.reduce((a, b) => a + b, 0) / tempRises.length).toFixed(1)
+        } : { min: 0, q1: 0, median: 0, q3: 0, max: 0, avg: 0 };
+        
+        // Kvartiilitilastot lämmitysnopeudelle
+        const rates = data.map(d => d.warmup_rate_c_per_h || 0).filter(v => v > 0).sort((a, b) => a - b);
+        const rateStats = rates.length > 0 ? {
+          min: rates[0].toFixed(1),
+          q1: rates[Math.floor(rates.length * 0.25)].toFixed(1),
+          median: rates[Math.floor(rates.length * 0.5)].toFixed(1),
+          q3: rates[Math.floor(rates.length * 0.75)].toFixed(1),
+          max: rates[rates.length - 1].toFixed(1),
+          avg: (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(1)
+        } : { min: 0, q1: 0, median: 0, q3: 0, max: 0, avg: 0 };
         
         const avgDuration = data.length > 0 
-          ? (data.reduce((sum, d) => sum + d.warmup_duration_h, 0) / data.length).toFixed(2)
-          : 0;
-        const avgTempRise = data.length > 0
-          ? (data.reduce((sum, d) => sum + (d.temp_rise || 0), 0) / data.length).toFixed(2)
-          : 0;
-        const avgRate = data.length > 0
-          ? (data.reduce((sum, d) => sum + (d.warmup_rate_c_per_h || 0), 0) / data.length).toFixed(2)
+          ? (data.reduce((sum, d) => sum + (d.warmup_duration_h || 0), 0) / data.length).toFixed(2)
           : 0;
         const avgPower = data.length > 0
           ? (data.reduce((sum, d) => sum + (d.avg_power || 0), 0) / data.length).toFixed(0)
           : 0;
 
+        // Hae telemetria kullekin jaksolle graafeja varten (max 20 viimeisintä)
+        const periodsWithTelemetry = [];
+        const maxPeriodsToFetch = Math.min(20, data.length);
+        
+        for (let i = 0; i < maxPeriodsToFetch; i++) {
+          const period = data[i];
+          if (!period.heating_start || !period.heating_end) continue;
+          
+          const startTs = Math.floor(new Date(period.heating_start).getTime() / 1000);
+          const endTs = Math.floor(new Date(period.heating_end).getTime() / 1000);
+          
+          const telemetry = await env.DB.prepare(`
+            SELECT timestamp, tep2, tep9, tep8, pwr
+            FROM telemetry
+            WHERE timestamp >= ? AND timestamp <= ?
+            AND tep2 IS NOT NULL
+            ORDER BY timestamp ASC
+          `).bind(startTs, endTs).all();
+          
+          if (telemetry.results && telemetry.results.length > 0) {
+            periodsWithTelemetry.push({
+              ...period,
+              telemetry: telemetry.results.map(t => ({
+                // Laske aika minuutteina jakson alusta
+                minutes: (t.timestamp - startTs) / 60,
+                temp: t.tep2,
+                setpoint: t.tep9,
+                outdoor: t.tep8,
+                power: t.pwr
+              }))
+            });
+          }
+        }
+
+        // Laske lineaarinen regressio: warmup_rate vs temp_diff (lämpötilaero)
+        // Lämpötilaero = keskimääräinen varaajan lämpötila - ulkolämpö
+        // Lisää myös nettoteho laskenta: P_netto = lämmitysnopeus + häviöt
+        const k_coefficient = 0.020; // Lämpöhäviökerroin (arvio cooldownista)
+        
+        const validData = data.filter(d => 
+          d.storage_temp_start !== null && 
+          d.storage_temp_start !== undefined &&
+          d.storage_temp_end !== null &&
+          d.storage_temp_end !== undefined &&
+          d.outdoor_temp !== null &&
+          d.outdoor_temp !== undefined &&
+          d.warmup_rate_c_per_h !== null &&
+          d.warmup_rate_c_per_h !== undefined &&
+          d.warmup_rate_c_per_h > 0.1 &&
+          d.warmup_duration_h !== null &&
+          d.warmup_duration_h !== undefined &&
+          d.warmup_duration_h >= 0.5
+        ).map(d => {
+          const temp_diff = ((d.storage_temp_start + d.storage_temp_end) / 2) - d.outdoor_temp;
+          const heat_loss_rate = k_coefficient * temp_diff; // Häviöt °C/h
+          const net_heating_power = d.warmup_rate_c_per_h + heat_loss_rate; // Nettoteho
+          
+          return {
+            ...d,
+            temp_diff: temp_diff,
+            heat_loss_rate: parseFloat(heat_loss_rate.toFixed(2)),
+            net_heating_power: parseFloat(net_heating_power.toFixed(2))
+          };
+        });
+        
+        let regression = null;
+        let correlation = 0;
+        if (validData.length >= 3) {
+          const n = validData.length;
+          const sumX = validData.reduce((sum, p) => sum + (p.temp_diff || 0), 0);
+          const sumY = validData.reduce((sum, p) => sum + (p.warmup_rate_c_per_h || 0), 0);
+          const sumXY = validData.reduce((sum, p) => sum + (p.temp_diff || 0) * (p.warmup_rate_c_per_h || 0), 0);
+          const sumX2 = validData.reduce((sum, p) => sum + (p.temp_diff || 0) * (p.temp_diff || 0), 0);
+          const sumY2 = validData.reduce((sum, p) => sum + (p.warmup_rate_c_per_h || 0) * (p.warmup_rate_c_per_h || 0), 0);
+          
+          const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+          const intercept = (sumY - slope * sumX) / n;
+          
+          const numerator = n * sumXY - sumX * sumY;
+          const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+          correlation = denominator !== 0 ? numerator / denominator : 0;
+          
+          // Varmista että arvot ovat valideja
+          if (isFinite(slope) && isFinite(intercept) && isFinite(correlation)) {
+            regression = {
+              slope: slope,
+              intercept: intercept,
+              r: correlation,
+              r2: correlation * correlation
+            };
+          }
+        }
+
         const rows = data.map(d => `
           <tr>
-            <td>${new Date(d.period_end).toLocaleString('fi-FI')}</td>
-            <td>${new Date(d.heating_start).toLocaleString('fi-FI')}</td>
-            <td>${new Date(d.heating_end).toLocaleString('fi-FI')}</td>
-            <td>${d.warmup_duration_h} h</td>
-            <td>${d.outdoor_temp !== null ? d.outdoor_temp + ' °C' : '-'}</td>
-            <td>${d.storage_temp_start !== null ? d.storage_temp_start + ' °C' : '-'}</td>
-            <td>${d.storage_temp_end !== null ? d.storage_temp_end + ' °C' : '-'}</td>
-            <td>${d.temp_rise !== null ? d.temp_rise + ' °C' : '-'}</td>
-            <td>${d.warmup_rate_c_per_h !== null ? d.warmup_rate_c_per_h + ' °C/h' : '-'}</td>
-            <td>${d.avg_power !== null ? d.avg_power + ' W' : '-'}</td>
-            <td>${d.avg_price !== null ? d.avg_price.toFixed(2) + ' c/kWh' : '-'}</td>
+            <td>${d.heating_start ? new Date(d.heating_start).toLocaleString('fi-FI') : '-'}</td>
+            <td>${d.heating_end ? new Date(d.heating_end).toLocaleString('fi-FI') : '-'}</td>
+            <td>${d.warmup_duration_h || '-'} h</td>
+            <td>${d.outdoor_temp !== null && d.outdoor_temp !== undefined ? d.outdoor_temp + ' °C' : '-'}</td>
+            <td>${d.storage_temp_start !== null && d.storage_temp_start !== undefined ? d.storage_temp_start + ' °C' : '-'}</td>
+            <td>${d.storage_temp_end !== null && d.storage_temp_end !== undefined ? d.storage_temp_end + ' °C' : '-'}</td>
+            <td>${d.temp_rise !== null && d.temp_rise !== undefined ? d.temp_rise + ' °C' : '-'}</td>
+            <td>${d.warmup_rate_c_per_h !== null && d.warmup_rate_c_per_h !== undefined ? d.warmup_rate_c_per_h + ' °C/h' : '-'}</td>
+            <td>${d.avg_power !== null && d.avg_power !== undefined ? d.avg_power + ' W' : '-'}</td>
+            <td>${d.setpoint_rise !== null && d.setpoint_rise !== undefined ? d.setpoint_rise + ' °C' : '-'}</td>
           </tr>
         `).join('');
 
@@ -1526,92 +1770,213 @@ export default {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Warmup-raportti</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { 
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f5f7fa;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #ffffff;
             padding: 20px;
+            min-height: 100vh;
         }
-        .container { max-width: 1600px; margin: 0 auto; }
-        h1 { 
-            color: #2c3e50; 
+        .container { max-width: 1400px; margin: 0 auto; }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
             margin-bottom: 30px;
-            font-size: 2em;
+            flex-wrap: wrap;
+            gap: 20px;
         }
-        .back-link {
-            display: inline-block;
-            margin-bottom: 20px;
+        
+        h1 { 
+            color: #ffffff; 
+            font-size: 2.5em;
+            background: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .period-selector {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .period-btn {
             padding: 10px 20px;
-            background: #27ae60;
-            color: white;
-            text-decoration: none;
-            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
         }
-        .back-link:hover { background: #229954; }
+        
+        .period-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+        
+        .period-btn.active {
+            background: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
+            border-color: #f97316;
+        }
+        
         .stats {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 20px;
             margin-bottom: 30px;
         }
+        
         .stat-card {
-            background: white;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
             padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
         }
-        .stat-card h3 { color: #7f8c8d; font-size: 0.9em; margin-bottom: 10px; }
-        .stat-card .value { color: #2c3e50; font-size: 2em; font-weight: bold; }
+        
+        .stat-card h3 { 
+            color: #a0aec0; 
+            font-size: 0.85em; 
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .stat-card .value { 
+            color: #f97316; 
+            font-size: 2.2em; 
+            font-weight: bold; 
+        }
+        
+        .chart-container {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            padding: 30px;
+            border-radius: 12px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            min-height: 500px;
+        }
+        
+        .chart-container h2 {
+            color: #ffffff;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+        }
+        
+        .chart-container canvas {
+            height: 500px !important;
+            max-height: 500px;
+        }
+        }
+        
+        .toggle-btn {
+            margin-top: 20px;
+            padding: 12px 24px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: all 0.3s ease;
+        }
+        
+        .toggle-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        
+        .data-table {
+            display: none;
+            margin-top: 20px;
+            overflow-x: auto;
+        }
+        
+        .data-table.visible {
+            display: block;
+        }
+        
         table {
             width: 100%;
-            background: white;
+            background: rgba(255, 255, 255, 0.05);
             border-radius: 8px;
             overflow: hidden;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
             border-collapse: collapse;
         }
+        
         th, td { 
             padding: 12px; 
             text-align: left; 
-            border-bottom: 1px solid #ecf0f1;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         }
+        
         th { 
-            background: #27ae60; 
-            color: white; 
+            background: rgba(249, 115, 22, 0.2);
+            color: #f97316; 
             font-weight: 600;
-            position: sticky;
-            top: 0;
         }
-        tr:hover { background: #f8f9fa; }
+        
+        tr:hover { 
+            background: rgba(255, 255, 255, 0.05); 
+        }
+        
         .no-data { 
             text-align: center; 
-            padding: 40px; 
-            color: #7f8c8d; 
+            padding: 60px 20px; 
+            color: #a0aec0;
+            font-size: 1.2em;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <a href="/raportti" class="back-link">← Takaisin</a>
-        <h1>🔥 Warmup-raportti</h1>
+        <div class="header">
+            <h1>🔥 Warmup-raportti</h1>
+            <div class="period-selector">
+                <button class="period-btn ${period === '24h' ? 'active' : ''}" onclick="changePeriod('24h')">24h</button>
+                <button class="period-btn ${period === '3d' ? 'active' : ''}" onclick="changePeriod('3d')">3 päivää</button>
+                <button class="period-btn ${period === 'week' ? 'active' : ''}" onclick="changePeriod('week')">Viikko</button>
+                <button class="period-btn ${period === 'month' ? 'active' : ''}" onclick="changePeriod('month')">Kuukausi</button>
+                <button class="period-btn ${period === 'year' ? 'active' : ''}" onclick="changePeriod('year')">Vuosi</button>
+                <button class="period-btn ${period === 'max' ? 'active' : ''}" onclick="changePeriod('max')">Kaikki</button>
+            </div>
+        </div>
         
         <div class="stats">
             <div class="stat-card">
-                <h3>Jaksoja yhteensä</h3>
+                <h3>Aikaväli</h3>
+                <div class="value">${periodLabels[period]}</div>
+            </div>
+            <div class="stat-card">
+                <h3>Jaksoja</h3>
                 <div class="value">${data.length}</div>
             </div>
             <div class="stat-card">
-                <h3>Keskimääräinen kesto</h3>
+                <h3>Keskim. kesto</h3>
                 <div class="value">${avgDuration} h</div>
             </div>
             <div class="stat-card">
-                <h3>Keskim. lämpötilan nousu</h3>
-                <div class="value">${avgTempRise} °C</div>
+                <h3>Lämpötilan nousu</h3>
+                <div class="value">${tempRiseStats.median} °C</div>
+                <div style="font-size: 0.7em; color: #a0aec0; margin-top: 4px;">
+                    Min ${tempRiseStats.min} | Q1 ${tempRiseStats.q1} | Med ${tempRiseStats.median} | Q3 ${tempRiseStats.q3} | Max ${tempRiseStats.max}
+                </div>
             </div>
             <div class="stat-card">
-                <h3>Keskim. nousun nopeus</h3>
-                <div class="value">${avgRate} °C/h</div>
+                <h3>Lämmitysnopeus</h3>
+                <div class="value">${rateStats.median} °C/h</div>
+                <div style="font-size: 0.7em; color: #a0aec0; margin-top: 4px;">
+                    Min ${rateStats.min} | Q1 ${rateStats.q1} | Med ${rateStats.median} | Q3 ${rateStats.q3} | Max ${rateStats.max}
+                </div>
             </div>
             <div class="stat-card">
                 <h3>Keskim. teho</h3>
@@ -1619,34 +1984,799 @@ export default {
             </div>
         </div>
 
-        ${data.length > 0 ? `
-        <table>
-            <thead>
-                <tr>
-                    <th>Jakso päättyi</th>
-                    <th>Lämmitys alkoi</th>
-                    <th>Lämmitys päättyi</th>
-                    <th>Kesto</th>
-                    <th>Ulkolämpö</th>
-                    <th>Varaajan T (alku)</th>
-                    <th>Varaajan T (loppu)</th>
-                    <th>Lämpötilan nousu</th>
-                    <th>Nousun nopeus</th>
-                    <th>Keskim. teho</th>
-                    <th>Keskim. hinta</th>
-                </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-        </table>
-        ` : '<div class="no-data">Ei warmup-jaksoja näytettäväksi</div>'}
+        ${periodsWithTelemetry.length > 0 ? `
+        <div style="margin: 20px 0; padding: 15px; background: rgba(249, 115, 22, 0.1); border-radius: 8px;">
+            <label style="display: block; color: #f97316; margin-bottom: 10px; font-weight: 600;">
+                📊 Tarkastele jaksoa: <span id="rangeValue">Jakso 1/${periodsWithTelemetry.length}</span>
+            </label>
+            <input type="range" id="periodRange" min="1" max="${periodsWithTelemetry.length}" value="1" 
+                style="width: 100%; height: 8px; border-radius: 4px; background: rgba(249, 115, 22, 0.3); outline: none;"
+                oninput="updateChartRange(this.value)">
+        </div>
+        
+        <h2>Lämmitysjakso (varaajan lämpötila)</h2>
+        <div class="chart-container">
+            <canvas id="warmupChart"></canvas>
+        </div>
+
+        <h2>Lämmitysnopeus vs. Lämpötilaero (Varaaja - Ulko)</h2>
+        <div class="chart-container">
+            <canvas id="rateChart"></canvas>
+        </div>
+
+        <h2>PWR vs. Nettoteho (P<sub>lämmitys</sub> = lämmitysnopeus + häviöt)</h2>
+        <div class="chart-container">
+            <canvas id="pwrNetPowerChart"></canvas>
+        </div>
+
+        <h2>PWR vs. Lämmitysnopeus (mitattu)</h2>
+        <div class="chart-container">
+            <canvas id="pwrRateChart"></canvas>
+        </div>
+
+        <h2>Heatmap: PWR × Ulkolämpö → Lämmitysnopeus</h2>
+        <div style="background: rgba(30, 41, 59, 0.4); padding: 20px; border-radius: 8px; margin: 20px 0;">
+            <p style="color: #a0aec0; margin-bottom: 15px;">Lookup-taulukko optimointiin: Valitse PWR-taso ulkolämpötilan perusteella halutun lämmitysnopeuden saavuttamiseksi.</p>
+            <div id="heatmapContainer" style="overflow-x: auto;"></div>
+        </div>
+
+        <h2>Lämmityskäyrät PWR-tasoittain</h2>
+        <div class="chart-container">
+            <canvas id="pwrCurvesChart"></canvas>
+        </div>
+        ` : '<div class="no-data">Ei riittävästi dataa graafeja varten</div>'}
+
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0;">
+            ${regression ? `<button class="toggle-btn" onclick="toggleModel()">📐 Näytä/piilota ennustemalli</button>` : ''}
+            <button class="toggle-btn" onclick="toggleTable()">📊 Näytä/piilota raakadata</button>
+        </div>
+        
+        ${regression ? `
+        <div class="data-table" id="modelData">
+        <div class="success-box" style="background: rgba(249, 115, 22, 0.1); border-color: rgba(249, 115, 22, 0.3); border-left: 4px solid #f97316; padding: 15px; margin: 20px 0; border-radius: 8px; color: #a0aec0;">
+            <h3 style="color: #f97316; margin-top: 0;">🔥 Lämmityskaava</h3>
+            <p style="margin: 8px 0;"><strong>dT/dt = P<sub>lämmitys</sub> - k(T<sub>varaaja</sub> - T<sub>ulko</sub>)</strong></p>
+            <p style="margin: 8px 0; font-size: 0.9em; color: #a0aec0;">Lämmitysnopeus = Lämpöpumpun antama teho - Lämpöhäviöt ympäristöön</p>
+            <p style="margin: 8px 0; font-size: 0.9em;">Ennustemalli: <strong>Lämmitysnopeus (°C/h) = ${regression.slope.toFixed(4)} × ΔT + ${regression.intercept.toFixed(4)}</strong></p>
+            <p style="margin: 8px 0; font-size: 0.9em;">Selitysaste R² = ${(regression.r2 * 100).toFixed(1)}% (${regression.r2 > 0.7 ? 'Hyvä malli' : regression.r2 > 0.4 ? 'Kohtalainen' : 'Heikko'})</p>
+            <p style="margin: 12px 0 0 0; font-style: italic; font-size: 0.85em; color: #667eea;">
+                Esim: Jos varaaja 40°C ja ulkona -5°C → ΔT = 45°C → Lämmitysnopeus ≈ ${(regression.slope * 45 + regression.intercept).toFixed(2)} °C/h<br>
+                ${regression.slope < 0 ? 'Negatiivinen kerroin: suurempi lämpötilaero → enemmän häviöitä → hitaampi lämmitys' : 'Positiivinen kerroin: lämpöpumpun teho dominoi'}
+            </p>
+        </div>
+        </div>
+        ` : ''}
+        
+        <div class="data-table" id="dataTable">
+            ${data.length > 0 ? `
+            <table>
+                <thead>
+                    <tr>
+                        <th>Lämmitys alkoi</th>
+                        <th>Lämmitys päättyi</th>
+                        <th>Kesto</th>
+                        <th>Ulkolämpö</th>
+                        <th>Varaajan T (alku)</th>
+                        <th>Varaajan T (loppu)</th>
+                        <th>Lämpötilan nousu</th>
+                        <th>Nousun nopeus</th>
+                        <th>Keskim. teho</th>
+                        <th>Pyyntikäyrän nousu</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+            ` : '<div class="no-data">Ei warmup-jaksoja näytettäväksi</div>'}
+        </div>
     </div>
+
+    <script>
+    let warmupChart = null;
+    
+    function changePeriod(period) {
+      window.location.href = '?period=' + period;
+    }
+    
+    function updateChartRange(index) {
+      const periodIndex = parseInt(index) - 1; // 1-based to 0-based
+      const total = ${periodsWithTelemetry.length};
+      document.getElementById('rangeValue').textContent = 'Jakso ' + index + '/' + total;
+      
+      if (warmupChart) {
+        const allData = ${JSON.stringify(periodsWithTelemetry)};
+        
+        // Luo datasetit: kaikki himmeästi, valittu korostettuna
+        const datasets = allData.map((period, idx) => {
+          const hue = (idx * 137.5) % 360;
+          const isSelected = idx === periodIndex;
+          
+          return {
+            label: isSelected ? new Date(period.heating_start).toLocaleDateString('fi-FI', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
+            data: period.telemetry.map(t => ({ x: t.minutes, y: t.temp })),
+            borderColor: isSelected ? \`hsla(\${hue}, 85%, 65%, 0.9)\` : \`hsla(\${hue}, 40%, 50%, 0.2)\`,
+            backgroundColor: isSelected ? \`hsla(\${hue}, 85%, 65%, 0.3)\` : \`hsla(\${hue}, 40%, 50%, 0.05)\`,
+            borderWidth: isSelected ? 3 : 1,
+            fill: isSelected,
+            tension: 0.4,
+            pointRadius: 0,
+            pointHoverRadius: isSelected ? 4 : 0
+          };
+        });
+        
+        warmupChart.data.datasets = datasets;
+        warmupChart.update();
+      }
+    }
+    
+    function toggleModel() {
+      const model = document.getElementById('modelData');
+      model.classList.toggle('visible');
+    }
+    
+    function toggleTable() {
+      const table = document.getElementById('dataTable');
+      table.classList.toggle('visible');
+    }
+    
+    // Warmup-graafi
+    ${periodsWithTelemetry.length > 0 ? `
+    const warmupData = ${JSON.stringify(periodsWithTelemetry)};
+    const colors = [
+      '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16',
+      '#22c55e', '#10b981', '#14b8a6', '#06b6d4', '#0ea5e9',
+      '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef',
+      '#ec4899', '#f43f5e', '#fb7185', '#fdba74', '#fcd34d'
+    ];
+    
+    // Alusta kaikilla jaksoilla, ensimmäinen korostettuna
+    const warmupDatasets = warmupData.map((period, idx) => {
+      const hue = (idx * 137.5) % 360;
+      const isSelected = idx === 0; // Ensimmäinen korostettu
+      
+      return {
+        label: isSelected ? new Date(period.heating_start).toLocaleDateString('fi-FI', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '',
+        data: period.telemetry.map(t => ({x: t.minutes, y: t.temp})),
+        borderColor: isSelected ? \`hsla(\${hue}, 85%, 65%, 0.9)\` : \`hsla(\${hue}, 40%, 50%, 0.2)\`,
+        backgroundColor: isSelected ? \`hsla(\${hue}, 85%, 65%, 0.3)\` : \`hsla(\${hue}, 40%, 50%, 0.05)\`,
+        borderWidth: isSelected ? 3 : 1,
+        fill: isSelected,
+        tension: 0.4,
+        pointRadius: 0,
+        pointHoverRadius: isSelected ? 6 : 0
+      };
+    });
+    
+    warmupChart = new Chart(document.getElementById('warmupChart'), {
+      type: 'line',
+      data: {
+        datasets: warmupDatasets
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { 
+          mode: 'nearest',
+          intersect: false 
+        },
+        plugins: {
+          legend: {
+            display: true,
+            position: 'top',
+            labels: { 
+              color: '#ffffff',
+              boxWidth: 12,
+              padding: 8,
+              font: { size: 10 }
+            }
+          },
+          tooltip: {
+            callbacks: {
+              title: function(context) {
+                return context[0].dataset.label;
+              },
+              label: function(context) {
+                return [
+                  'Aika: ' + context.parsed.x.toFixed(0) + ' min',
+                  'Lämpötila: ' + context.parsed.y.toFixed(1) + ' °C'
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: 'linear',
+            title: {
+              display: true,
+              text: 'Aika (minuuttia jakson alusta)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Varaajan lämpötila (°C)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        }
+      }
+    });
+    
+    // Rate scatter plot - Lämpötilaero vs. Lämmitysnopeus
+    const allWarmupData = ${JSON.stringify(data)};
+    const rateData = allWarmupData.filter(d => 
+      d.storage_temp_start !== null && 
+      d.storage_temp_start !== undefined &&
+      d.storage_temp_end !== null &&
+      d.storage_temp_end !== undefined &&
+      d.outdoor_temp !== null &&
+      d.outdoor_temp !== undefined &&
+      d.warmup_rate_c_per_h !== null &&
+      d.warmup_rate_c_per_h !== undefined &&
+      d.warmup_rate_c_per_h > 0.1 &&
+      d.warmup_duration_h !== null &&
+      d.warmup_duration_h !== undefined &&
+      d.warmup_duration_h >= 0.5
+    ).map(d => ({
+      ...d,
+      temp_diff: ((d.storage_temp_start + d.storage_temp_end) / 2) - d.outdoor_temp
+    }));
+    const scatterData = rateData.map(d => ({
+      x: d.temp_diff,
+      y: d.warmup_rate_c_per_h
+    }));
+    
+    ${regression ? `
+    const regression = ${JSON.stringify(regression)};
+    const minX = Math.min(...rateData.map(d => d.temp_diff));
+    const maxX = Math.max(...rateData.map(d => d.temp_diff));
+    const trendlineData = [
+      {x: minX, y: regression.slope * minX + regression.intercept},
+      {x: maxX, y: regression.slope * maxX + regression.intercept}
+    ];
+    ` : ''}
+    
+    new Chart(document.getElementById('rateChart'), {
+      type: 'scatter',
+      data: {
+        datasets: [
+          {
+            label: 'Lämmitysjaksot',
+            data: scatterData,
+            backgroundColor: 'rgba(249, 115, 22, 0.6)',
+            borderColor: '#f97316',
+            borderWidth: 1,
+            pointRadius: 6,
+            pointHoverRadius: 8
+          }
+          ${regression ? `,{
+            label: 'Trendi (R² = ' + (regression.r2 * 100).toFixed(1) + '%)',
+            data: trendlineData,
+            type: 'line',
+            borderColor: '#00d9ff',
+            borderWidth: 3,
+            borderDash: [10, 5],
+            pointRadius: 0,
+            fill: false
+          }` : ''}
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#ffffff' }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return [
+                  'Lämpötilaero: ' + context.parsed.x.toFixed(1) + ' °C',
+                  'Lämmitysnopeus: ' + context.parsed.y.toFixed(2) + ' °C/h'
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: 'Lämpötilaero: Varaaja - Ulkolämpö (°C)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Lämmitysnopeus (°C/h)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        }
+      }
+    });
+    ` : ''}
+    
+    // PWR vs Nettoteho scatter plot
+    ${periodsWithTelemetry.length > 0 ? `
+    // Käytetään backendissä laskettua nettotehoa (PWR on prosentteja 0-100%)
+    const pwrNetData = allWarmupData.filter(d => 
+      d.avg_power && d.avg_power > 10 &&
+      d.net_heating_power !== null && d.net_heating_power !== undefined
+    );
+    
+    const pwrScatterData = pwrNetData.map(d => ({
+      x: d.avg_power,
+      y: d.net_heating_power,
+      outdoor: d.outdoor_temp
+    }));
+    
+    // Värikoodaus ulkolämpötilan mukaan
+    const getColorForTemp = (temp) => {
+      // -25°C (sininen) → -5°C (punainen)
+      const normalized = (temp - (-25)) / 20; // 0..1
+      const hue = 240 - (normalized * 120); // 240 (sininen) → 120 (vihreä) → 0 (punainen)
+      return \`hsla(\${hue}, 80%, 60%, 0.7)\`;
+    };
+    
+    const pwrScatterWithColors = pwrScatterData.map(d => ({
+      ...d,
+      backgroundColor: getColorForTemp(d.outdoor),
+      borderColor: getColorForTemp(d.outdoor)
+    }));
+    
+    // Laske lineaarinen regressio PWR → Nettoteho
+    let pwrRegression = null;
+    let pwrTrendlineData = [];
+    if (pwrScatterData.length >= 3) {
+      const n = pwrScatterData.length;
+      const sumX = pwrScatterData.reduce((sum, p) => sum + p.x, 0);
+      const sumY = pwrScatterData.reduce((sum, p) => sum + p.y, 0);
+      const sumXY = pwrScatterData.reduce((sum, p) => sum + p.x * p.y, 0);
+      const sumX2 = pwrScatterData.reduce((sum, p) => sum + p.x * p.x, 0);
+      const sumY2 = pwrScatterData.reduce((sum, p) => sum + p.y * p.y, 0);
+      
+      const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+      const intercept = (sumY - slope * sumX) / n;
+      
+      const numerator = n * sumXY - sumX * sumY;
+      const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+      const r = denominator !== 0 ? numerator / denominator : 0;
+      
+      if (isFinite(slope) && isFinite(intercept)) {
+        pwrRegression = { slope: slope, intercept: intercept, r2: r * r };
+        const minX = Math.min(...pwrScatterData.map(d => d.x));
+        const maxX = Math.max(...pwrScatterData.map(d => d.x));
+        pwrTrendlineData = [
+          {x: minX, y: slope * minX + intercept},
+          {x: maxX, y: slope * maxX + intercept}
+        ];
+      }
+    }
+    
+    const pwrDatasets = [
+      {
+        label: 'Lämmitysjaksot',
+        data: pwrScatterWithColors,
+        backgroundColor: pwrScatterWithColors.map(d => d.backgroundColor),
+        borderColor: pwrScatterWithColors.map(d => d.borderColor),
+        borderWidth: 2,
+        pointRadius: 7,
+        pointHoverRadius: 9
+      }
+    ];
+    
+    if (pwrRegression) {
+      pwrDatasets.push({
+        label: 'Trendi (R² = ' + (pwrRegression.r2 * 100).toFixed(1) + '%)',
+        data: pwrTrendlineData,
+        type: 'line',
+        borderColor: '#00d9ff',
+        borderWidth: 3,
+        borderDash: [10, 5],
+        pointRadius: 0,
+        fill: false
+      });
+    }
+    
+    new Chart(document.getElementById('pwrNetPowerChart'), {
+      type: 'scatter',
+      data: {
+        datasets: pwrDatasets
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#ffffff' }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                const point = pwrScatterData[context.dataIndex];
+                return [
+                  'PWR: ' + context.parsed.x.toFixed(1) + ' %',
+                  'Nettoteho: ' + context.parsed.y.toFixed(2) + ' °C/h',
+                  'Ulkolämpö: ' + (point ? point.outdoor.toFixed(1) : '?') + ' °C'
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: 'Keskimääräinen PWR (%)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Nettoteho P_lämmitys (°C/h)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        }
+      }
+    });
+    ` : ''}
+    
+    // PWR vs Lämmitysnopeus scatter plot (raaka mitattu arvo)
+    ${periodsWithTelemetry.length > 0 ? `
+    // Käytetään raakaa lämmitysnopeutta (ei häviökorjausta)
+    const pwrRateData = allWarmupData.filter(d => 
+      d.avg_power && d.avg_power > 10 &&
+      d.warmup_rate_c_per_h !== null && d.warmup_rate_c_per_h !== undefined &&
+      d.warmup_rate_c_per_h > 0.1
+    );
+    
+    const pwrRateScatterData = pwrRateData.map(d => ({
+      x: d.avg_power,
+      y: d.warmup_rate_c_per_h,
+      outdoor: d.outdoor_temp
+    }));
+    
+    // Sama värikoodaus kuin nettoteho-graafissa
+    const pwrRateScatterWithColors = pwrRateScatterData.map(d => ({
+      ...d,
+      backgroundColor: getColorForTemp(d.outdoor),
+      borderColor: getColorForTemp(d.outdoor)
+    }));
+    
+    // Laske lineaarinen regressio PWR → Lämmitysnopeus
+    let pwrRateRegression = null;
+    let pwrRateTrendlineData = [];
+    if (pwrRateScatterData.length >= 3) {
+      const n = pwrRateScatterData.length;
+      const sumX = pwrRateScatterData.reduce((sum, p) => sum + p.x, 0);
+      const sumY = pwrRateScatterData.reduce((sum, p) => sum + p.y, 0);
+      const sumXY = pwrRateScatterData.reduce((sum, p) => sum + p.x * p.y, 0);
+      const sumX2 = pwrRateScatterData.reduce((sum, p) => sum + p.x * p.x, 0);
+      const sumY2 = pwrRateScatterData.reduce((sum, p) => sum + p.y * p.y, 0);
+      
+      const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+      const intercept = (sumY - slope * sumX) / n;
+      
+      const numerator = n * sumXY - sumX * sumY;
+      const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+      const r = denominator !== 0 ? numerator / denominator : 0;
+      
+      if (isFinite(slope) && isFinite(intercept)) {
+        pwrRateRegression = { slope: slope, intercept: intercept, r2: r * r };
+        const minX = Math.min(...pwrRateScatterData.map(d => d.x));
+        const maxX = Math.max(...pwrRateScatterData.map(d => d.x));
+        pwrRateTrendlineData = [
+          {x: minX, y: slope * minX + intercept},
+          {x: maxX, y: slope * maxX + intercept}
+        ];
+      }
+    }
+    
+    const pwrRateDatasets = [
+      {
+        label: 'Lämmitysjaksot',
+        data: pwrRateScatterWithColors,
+        backgroundColor: pwrRateScatterWithColors.map(d => d.backgroundColor),
+        borderColor: pwrRateScatterWithColors.map(d => d.borderColor),
+        borderWidth: 2,
+        pointRadius: 7,
+        pointHoverRadius: 9
+      }
+    ];
+    
+    if (pwrRateRegression) {
+      pwrRateDatasets.push({
+        label: 'Trendi (R² = ' + (pwrRateRegression.r2 * 100).toFixed(1) + '%)',
+        data: pwrRateTrendlineData,
+        type: 'line',
+        borderColor: '#00d9ff',
+        borderWidth: 3,
+        borderDash: [10, 5],
+        pointRadius: 0,
+        fill: false
+      });
+    }
+    
+    new Chart(document.getElementById('pwrRateChart'), {
+      type: 'scatter',
+      data: {
+        datasets: pwrRateDatasets
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#ffffff' }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                const point = pwrRateScatterData[context.dataIndex];
+                return [
+                  'PWR: ' + context.parsed.x.toFixed(1) + ' %',
+                  'Lämmitysnopeus: ' + context.parsed.y.toFixed(2) + ' °C/h',
+                  'Ulkolämpö: ' + (point ? point.outdoor.toFixed(1) : '?') + ' °C'
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: 'Keskimääräinen PWR (%)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Lämmitysnopeus (°C/h)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        }
+      }
+    });
+    ` : ''}
+    
+    // Heatmap: PWR × Ulkolämpö → Lämmitysnopeus
+    ${periodsWithTelemetry.length > 0 ? `
+    // Määrittele binit
+    const pwrBins = [
+      {label: '0-20%', min: 0, max: 20},
+      {label: '20-40%', min: 20, max: 40},
+      {label: '40-60%', min: 40, max: 60},
+      {label: '60-80%', min: 60, max: 80},
+      {label: '80-100%', min: 80, max: 100}
+    ];
+    
+    const tempBins = [
+      {label: '-25..-20°C', min: -25, max: -20},
+      {label: '-20..-15°C', min: -20, max: -15},
+      {label: '-15..-10°C', min: -15, max: -10},
+      {label: '-10..-5°C', min: -10, max: -5},
+      {label: '-5..0°C', min: -5, max: 0}
+    ];
+    
+    // Laske keskiarvot jokaiselle binille
+    const heatmapData = {};
+    pwrBins.forEach(pBin => {
+      tempBins.forEach(tBin => {
+        const key = \`\${pBin.label}_\${tBin.label}\`;
+        const matching = allWarmupData.filter(d => 
+          d.avg_power && d.avg_power >= pBin.min && d.avg_power < pBin.max &&
+          d.outdoor_temp && d.outdoor_temp >= tBin.min && d.outdoor_temp < tBin.max &&
+          d.warmup_rate_c_per_h && d.warmup_rate_c_per_h > 0.1
+        );
+        
+        if (matching.length > 0) {
+          const avgRate = matching.reduce((sum, d) => sum + d.warmup_rate_c_per_h, 0) / matching.length;
+          heatmapData[key] = {
+            rate: avgRate,
+            count: matching.length
+          };
+        } else {
+          heatmapData[key] = null;
+        }
+      });
+    });
+    
+    // Etsi min/max lämmitysnopeudelle väriskaalausta varten
+    const rates = Object.values(heatmapData).filter(d => d !== null).map(d => d.rate);
+    const minRate = Math.min(...rates);
+    const maxRate = Math.max(...rates);
+    
+    // Värifunktio: vihreä (nopea) → punainen (hidas)
+    function getHeatmapColor(rate) {
+      if (!rate) return '#1e293b'; // Tumma jos ei dataa
+      const normalized = (rate - minRate) / (maxRate - minRate);
+      // Vihreä (120) → Keltainen (60) → Punainen (0)
+      const hue = normalized * 120;
+      return \`hsl(\${hue}, 70%, 50%)\`;
+    }
+    
+    // Luo HTML-taulukko
+    let heatmapHTML = '<table style="border-collapse: collapse; width: 100%; color: white;">';
+    heatmapHTML += '<thead><tr><th style="padding: 10px; border: 1px solid #475569;">PWR \\\\ Ulkolämpö</th>';
+    tempBins.forEach(tBin => {
+      heatmapHTML += \`<th style="padding: 10px; border: 1px solid #475569; text-align: center;">\${tBin.label}</th>\`;
+    });
+    heatmapHTML += '</tr></thead><tbody>';
+    
+    pwrBins.forEach(pBin => {
+      heatmapHTML += \`<tr><td style="padding: 10px; border: 1px solid #475569; font-weight: bold;">\${pBin.label}</td>\`;
+      tempBins.forEach(tBin => {
+        const key = \`\${pBin.label}_\${tBin.label}\`;
+        const data = heatmapData[key];
+        const bgColor = data ? getHeatmapColor(data.rate) : '#1e293b';
+        const textColor = data ? '#000' : '#64748b';
+        const content = data ? \`\${data.rate.toFixed(1)} °C/h<br><span style="font-size: 0.75em;">(\${data.count} jak.)</span>\` : '-';
+        heatmapHTML += \`<td style="padding: 10px; border: 1px solid #475569; background: \${bgColor}; color: \${textColor}; text-align: center;">\${content}</td>\`;
+      });
+      heatmapHTML += '</tr>';
+    });
+    
+    heatmapHTML += '</tbody></table>';
+    heatmapHTML += \`<div style="margin-top: 15px; color: #a0aec0; font-size: 0.9em;">
+      <strong>Väriskaala:</strong> Vihreä = Nopea lämmitys (\${maxRate.toFixed(1)} °C/h) | Punainen = Hidas lämmitys (\${minRate.toFixed(1)} °C/h)
+    </div>\`;
+    
+    document.getElementById('heatmapContainer').innerHTML = heatmapHTML;
+    ` : ''}
+    
+    // Lämmityskäyrät PWR-tasoittain (keskiarvot)
+    ${periodsWithTelemetry.length > 0 ? `
+    const pwrCurveBins = [
+      {label: '0-20%', min: 0, max: 20, color: '#3b82f6'},
+      {label: '20-40%', min: 20, max: 40, color: '#22c55e'},
+      {label: '40-60%', min: 40, max: 60, color: '#eab308'},
+      {label: '60-80%', min: 60, max: 80, color: '#f97316'},
+      {label: '80-100%', min: 80, max: 100, color: '#ef4444'}
+    ];
+    
+    // Ryhmittele jaksot PWR-bineittäin
+    const pwrGroups = {};
+    pwrCurveBins.forEach(bin => {
+      pwrGroups[bin.label] = allWarmupData.filter(d => 
+        d.avg_power && d.avg_power >= bin.min && d.avg_power < bin.max
+      );
+    });
+    
+    // Laske keskiarvokäyrät
+    const pwrCurveDatasets = [];
+    pwrCurveBins.forEach(bin => {
+      const periods = pwrGroups[bin.label];
+      if (periods.length === 0) return;
+      
+      // Etsi maksimi kesto (minuuteissa) normalisointia varten
+      const maxMinutes = Math.max(...warmupData.map(p => 
+        p.telemetry && p.telemetry.length > 0 ? p.telemetry[p.telemetry.length - 1].minutes : 0
+      ));
+      
+      // Luo aikasarja 0...maxMinutes minuutin välein
+      const timePoints = [];
+      for (let t = 0; t <= maxMinutes; t += 5) {
+        timePoints.push(t);
+      }
+      
+      // Laske keskiarvo kullekin aikapisteelle
+      const avgCurve = timePoints.map(t => {
+        const temps = [];
+        periods.forEach(period => {
+          if (!period.telemetry) return;
+          
+          // Etsi lähin mittaus tälle aikapisteelle
+          const closest = period.telemetry.reduce((prev, curr) => {
+            return Math.abs(curr.minutes - t) < Math.abs(prev.minutes - t) ? curr : prev;
+          });
+          
+          if (closest && Math.abs(closest.minutes - t) <= 5) {
+            temps.push(closest.temp);
+          }
+        });
+        
+        if (temps.length === 0) return null;
+        const avgTemp = temps.reduce((sum, temp) => sum + temp, 0) / temps.length;
+        return {x: t, y: avgTemp};
+      }).filter(p => p !== null);
+      
+      // Laske keskimääräinen lämmitysnopeus
+      const avgRate = periods.reduce((sum, p) => sum + (p.warmup_rate_c_per_h || 0), 0) / periods.length;
+      
+      pwrCurveDatasets.push({
+        label: \`\${bin.label} (\${periods.length} jak., \${avgRate.toFixed(1)}°C/h)\`,
+        data: avgCurve,
+        borderColor: bin.color,
+        backgroundColor: bin.color + '33',
+        borderWidth: 3,
+        pointRadius: 0,
+        tension: 0.4,
+        fill: false
+      });
+    });
+    
+    new Chart(document.getElementById('pwrCurvesChart'), {
+      type: 'line',
+      data: {
+        datasets: pwrCurveDatasets
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: { color: '#ffffff' }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return [
+                  context.dataset.label,
+                  'Aika: ' + context.parsed.x.toFixed(0) + ' min',
+                  'Lämpötila: ' + context.parsed.y.toFixed(1) + ' °C'
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: 'linear',
+            title: {
+              display: true,
+              text: 'Aika lämmityksen alusta (min)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Varaajan lämpötila (°C)',
+              color: '#f97316'
+            },
+            ticks: { color: '#a0aec0' },
+            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+          }
+        }
+      }
+    });
+    ` : ''}
+    </script>
 </body>
 </html>`;
         return new Response(html, {
           headers: { 'Content-Type': 'text/html; charset=utf-8' }
         });
       } catch (error) {
-        return new Response(`Virhe: ${error.message}`, {
+        console.error('Warmup report error:', error);
+        return new Response(`Virhe: ${error.message}\n\nStack: ${error.stack}`, {
           status: 500,
           headers: { 'Content-Type': 'text/plain' }
         });
@@ -1702,6 +2832,23 @@ export default {
           telemetry: telemetryResult.results || [],
           meta: { limit }
         }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /api/warmup - Warmup data
+    if (url.pathname === '/api/warmup' && request.method === 'GET') {
+      try {
+        const limit = parseInt(url.searchParams.get('limit') || '100');
+        const data = await getWarmupData(limit);
+        
+        return new Response(JSON.stringify(data), {
           headers: { 'Content-Type': 'application/json' }
         });
       } catch (error) {
