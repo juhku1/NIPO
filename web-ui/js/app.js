@@ -514,19 +514,10 @@ async function fetchPrices() {
         const day = String(priceDate.getDate()).padStart(2, '0');
         const dateStr = `${year}-${month}-${day}`;
         
-        // Check if this is a past date - use Cloudflare API for historical data
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const selectedDate = new Date(priceDate);
-        selectedDate.setHours(0, 0, 0, 0);
-        const isPastDate = selectedDate.getTime() < today.getTime();
+        // Always use Cloudflare API for prices (ESP32 doesn't support date parameter)
+        const apiUrl = `${SCHEDULES_API_BASE}/prices?date=${dateStr}`;
         
-        // Use Cloudflare API for past dates, ESP32 API for today and future
-        const apiUrl = isPastDate 
-            ? `${SCHEDULES_API_BASE}/prices?date=${dateStr}`
-            : `${API_BASE}/prices?date=${dateStr}`;
-        
-        console.log('[PRICES] Date:', dateStr, 'isPast:', isPastDate, 'URL:', apiUrl);
+        console.log('[PRICES] Date:', dateStr, 'URL:', apiUrl);
         
         const response = await fetch(apiUrl);
         const data = await response.json();
@@ -613,7 +604,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
     }
     
     const VAT = 1.255; // 25.5% ALV
-    const labels = prices.map(p => new Date(p.timestamp));
+    const labels = prices.map(p => new Date(p.timestamp * 1000));  // UNIX timestamp * 1000 = milliseconds
     const values = prices.map(p => p.price * VAT); // Add VAT to display prices
     
     // Create annotation boxes for each schedule period
@@ -621,8 +612,8 @@ function renderPriceChartWithSchedules(prices, schedules) {
     schedules.forEach((schedule, index) => {
         annotations[`schedule${index}`] = {
             type: 'box',
-            xMin: new Date(schedule.start),
-            xMax: new Date(schedule.end),
+            xMin: new Date(schedule.start * 1000),  // UNIX timestamp * 1000
+            xMax: new Date(schedule.end * 1000),    // UNIX timestamp * 1000
             backgroundColor: 'rgba(248, 113, 113, 0.2)',
             borderColor: '#f87171',
             borderWidth: 2,
@@ -642,7 +633,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
     // Add current time indicator
     const now = new Date();
     const currentPrice = prices.find(p => {
-        const pTime = new Date(p.timestamp);
+        const pTime = new Date(p.timestamp * 1000);  // UNIX timestamp * 1000
         return pTime <= now && pTime > new Date(now - 30 * 60000); // Within last 30 min
     });
     
@@ -771,10 +762,10 @@ function updateScheduleLegend(schedules) {
         // Create set of timestamps in reduction periods
         const reductionTimestamps = new Set();
         schedules.forEach(schedule => {
-            const start = new Date(schedule.start).getTime();
-            const end = new Date(schedule.end).getTime();
+            const start = schedule.start;  // Already UNIX timestamp in seconds
+            const end = schedule.end;      // Already UNIX timestamp in seconds
             currentPrices.forEach(p => {
-                const pTime = new Date(p.timestamp).getTime();
+                const pTime = p.timestamp;  // Already UNIX timestamp in seconds
                 if (pTime >= start && pTime < end) {
                     reductionTimestamps.add(p.timestamp);
                 }
@@ -812,10 +803,10 @@ function updateScheduleLegend(schedules) {
     
     // Add each reduction period
     schedules.forEach((schedule, index) => {
-        const startTime = new Date(schedule.start).toLocaleTimeString('fi-FI', { 
+        const startTime = new Date(schedule.start * 1000).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
         });
-        const endTime = new Date(schedule.end).toLocaleTimeString('fi-FI', { 
+        const endTime = new Date(schedule.end * 1000).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
         });
         
@@ -921,7 +912,7 @@ function renderHistoryChart(entries, hours = 24) {
     // Match prices to telemetry timestamps and convert to percentage
     const priceData = timestamps.map(timestamp => {
         const price = currentPrices.find(p => {
-            const priceTime = new Date(p.timestamp);
+            const priceTime = new Date(p.timestamp * 1000);
             // Match within 15 minute window
             return Math.abs(priceTime - timestamp) < 15 * 60 * 1000;
         });
@@ -1037,8 +1028,8 @@ function renderHistoryChart(entries, hours = 24) {
     currentSchedules.forEach((schedule, index) => {
         annotations[`schedule${index}`] = {
             type: 'box',
-            xMin: new Date(schedule.start),
-            xMax: new Date(schedule.end),
+            xMin: schedule.start * 1000,
+            xMax: schedule.end * 1000,
             backgroundColor: 'rgba(248, 113, 113, 0.15)',
             borderColor: 'rgba(248, 113, 113, 0.3)',
             borderWidth: 1,

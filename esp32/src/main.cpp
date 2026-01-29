@@ -1452,13 +1452,8 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string with Z suffix
-                    struct tm timeBuf;
-                    gmtime_r(&entry.timestamp, &timeBuf);
-                    char isoTimestamp[30];
-                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
-                    
-                    priceObj["timestamp"] = isoTimestamp;
+                    // Send timestamp as number (UNIX timestamp)
+                    priceObj["timestamp"] = entry.timestamp;
                     priceObj["price"] = entry.price;
                     priceObj["area"] = "FI";
                 }
@@ -1484,8 +1479,8 @@ void setupWebServer() {
             // Convert optimizedPeriods to schedule format
             for (const auto& period : optimizedPeriods) {
                 struct tm startTm, endTm;
-                gmtime_r(&period.start, &startTm);
-                gmtime_r(&period.end, &endTm);
+                gmtime_r(&period.start, &startTm);  // UTC
+                gmtime_r(&period.end, &endTm);      // UTC
                 
                 char startDate[11], endDate[11];
                 strftime(startDate, sizeof(startDate), "%Y-%m-%d", &startTm);
@@ -3744,13 +3739,8 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
             JsonArray pricesArray = doc["prices"].to<JsonArray>();
             
             for (const auto& entry : prices) {
-                struct tm timeBuf;
-                gmtime_r(&entry.timestamp, &timeBuf);
-                char isoTimestamp[30];
-                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
-
                 JsonObject priceObj = pricesArray.add<JsonObject>();
-                priceObj["timestamp"] = isoTimestamp;
+                priceObj["timestamp"] = entry.timestamp;  // Send as number
                 priceObj["price"] = entry.price;
                 priceObj["area"] = "FI";
             }
@@ -3805,17 +3795,9 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
         JsonArray schedulesArray = doc["schedules"].to<JsonArray>();
 
     for (const auto& period : periods) {
-        struct tm startTimeBuf, endTimeBuf;
-        gmtime_r(&period.start, &startTimeBuf);
-        gmtime_r(&period.end, &endTimeBuf);
-        
-        char startISO[30], endISO[30];
-        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S.000Z", &startTimeBuf);
-        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S.000Z", &endTimeBuf);
-
         JsonObject scheduleObj = schedulesArray.add<JsonObject>();
-        scheduleObj["start"] = startISO;
-        scheduleObj["end"] = endISO;
+        scheduleObj["start"] = period.start;  // Send as number
+        scheduleObj["end"] = period.end;      // Send as number
         scheduleObj["date"] = period.day;
         scheduleObj["duration_hours"] = period.duration_hours;
         scheduleObj["avg_price"] = period.avg_price;

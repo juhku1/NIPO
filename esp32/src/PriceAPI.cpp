@@ -14,8 +14,8 @@
 // 1 EUR/MWh = 0.1 c/kWh
 #define EUR_MWH_TO_CENT_KWH 0.1
 
-// Elering API URL template with start and end parameters
-#define ELERING_API_URL "https://dashboard.elering.ee/api/nps/price/csv?fields=%s&start=%s&end=%s"
+// Elering JSON API - returns UTC timestamps directly
+#define ELERING_API_URL "https://dashboard.elering.ee/api/nps/price"
 
 PriceAPI::PriceAPI(const char* country) {
     _country = String(country);
@@ -26,11 +26,9 @@ bool PriceAPI::fetchPrices(const char* startDateTime, const char* endDateTime) {
     client.setInsecure();  // Skip SSL certificate validation for HTTPS
     
     HTTPClient http;
-    // Build URL with start and end date parameters
-    char url[512];
-    snprintf(url, sizeof(url), ELERING_API_URL, _country.c_str(), startDateTime, endDateTime);
-    Serial.printf("[PriceAPI] Fetching: %s\n", url);
-    http.begin(client, url);
+    // Use JSON API - no date parameters needed, returns all available data
+    Serial.printf("[PriceAPI] Fetching from JSON API (UTC timestamps)\n");
+    http.begin(client, ELERING_API_URL);
     http.setTimeout(30000);  // 30 seconds timeout
     int httpCode = http.GET();
     if (httpCode != 200) {
@@ -57,225 +55,84 @@ bool PriceAPI::fetchPrices(const char* startDateTime, const char* endDateTime) {
         response = response.substring(0, 500000);
     }
     
-    // Parse CSV
-    return parseEleringCSV(response);
+    // Parse JSON
+    return parseEleringJSON(response);
 }
 
-bool PriceAPI::parseEleringCSV(const String& csv) {
-    // CSV format from Elering (15min intervals):
-    // Päivä;Tund;"fi"
-    // 09.01.2026;00:00;14.52
-    // 09.01.2026;00:15;15.20
-    // ...
-    // Strategy: Collect exact timestamps from CSV, remove only those, then parse and add
+bool PriceAPI::parseEleringJSON(const String& json) {
+    // JSON format: {"success":true,"data":{"fi":[{"timestamp":1769644800,"price":105.80}, ...]}}
+    // Timestamps are UTC, prices in EUR/MWh
     
-    Serial.println("[PriceAPI] ┌─ CSV Parsing Started");
-    Serial.printf("[PriceAPI] │  CSV size: %d bytes\n", csv.length());
+    Serial.println("[PriceAPI] ┌─ JSON Parsing Started");
+    Serial.printf("[PriceAPI] │  JSON size: %d bytes\n", json.length());
     unsigned long parseStart = millis();
     
-    // FIRST PASS: Collect all timestamps that will be in this CSV
-    std::set<time_t> timestampsToReplace;
-    const char* ptr = csv.c_str();
-    int previewLines = 0;
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, json);
     
-    while (*ptr && previewLines < 500) {  // Scan more lines to get all timestamps
-        // Find timestamp field (first field after header)
-        if (*ptr == '"' && *(ptr+1) >= '0' && *(ptr+1) <= '9') {
-            char timestampStr[20] = {0};
-            ptr++; // Skip opening quote
-            int i = 0;
-            while (*ptr && *ptr != '"' && i < 19) {
-                timestampStr[i++] = *ptr++;
-            }
-            
-            time_t timestamp = atol(timestampStr);
-            if (timestamp > 1000000000) {  // Valid Unix timestamp
-                timestampsToReplace.insert(timestamp);
-            }
-        }
-        
-        // Skip to next line
-        while (*ptr && *ptr != '\n') ptr++;
-        if (*ptr == '\n') ptr++;
-        previewLines++;
+    if (error) {
+        Serial.printf("[PriceAPI] ❌ JSON parse error: %s\n", error.c_str());
+        return false;
     }
     
-    Serial.printf("[PriceAPI] │  Found %d unique timestamps to update\n", timestampsToReplace.size());
-    
-    // Remove only those specific timestamps from cache
-    std::map<String, std::vector<PriceEntry>> newRawCache;
-    std::map<String, std::vector<PriceEntry>> newPriceCache;
-    
-    // Copy existing data, excluding timestamps that will be replaced
-    for (const auto& dayEntry : _raw15Cache) {
-        for (const auto& entry : dayEntry.second) {
-            if (timestampsToReplace.find(entry.timestamp) == timestampsToReplace.end()) {
-                // Keep this entry (not being replaced)
-                newRawCache[dayEntry.first].push_back(entry);
-            }
-        }
+    if (!doc["success"].as<bool>()) {
+        Serial.println("[PriceAPI] ❌ API returned success=false");
+        return false;
     }
     
-    for (const auto& dayEntry : _priceCache) {
-        for (const auto& entry : dayEntry.second) {
-            // For 30min aggregated prices, check if timestamp is being replaced
-            // (allow 30min tolerance for aggregation matching)
-            bool shouldKeep = true;
-            for (time_t ts : timestampsToReplace) {
-                if (abs((long)(entry.timestamp - ts)) < 1800) {  // Within 30 min
-                    shouldKeep = false;
-                    break;
-                }
-            }
-            if (shouldKeep) {
-                newPriceCache[dayEntry.first].push_back(entry);
-            }
-        }
+    JsonArray prices = doc["data"][_country].as<JsonArray>();
+    if (prices.isNull()) {
+        Serial.printf("[PriceAPI] ❌ No data for country: %s\n", _country.c_str());
+        return false;
     }
     
-    _raw15Cache = newRawCache;
-    _priceCache = newPriceCache;
+    // Clear existing cache (we're fetching all available data)
+    _raw15Cache.clear();
+    _priceCache.clear();
     
-    Serial.printf("[PriceAPI] │  Removed old entries, kept existing data outside update range\n");
-    
-    // SECOND PASS: Parse and store all data
-    const char* data = csv.c_str();
-    const char* lineStart = data;
-    ptr = data;
-    
-    int lineCount = 0;
     int priceCount = 0;
-    
-    // Buffer for aggregating 2x15min -> 30min (device)
     bool hasPendingPrice = false;
     float pendingPrice = 0;
     time_t pendingTimestamp = 0;
     char pendingDateKey[11] = {0};
     
-    // Parse line by line (single pass through data)
-    while (*ptr) {
-        // Find end of line
-        while (*ptr && *ptr != '\n') ptr++;
+    for (JsonObject item : prices) {
+        time_t timestamp = item["timestamp"].as<long>();  // UTC timestamp
+        float eurMwh = item["price"].as<float>();
+        float price = convertPrice(eurMwh);
         
-        // Extract line
-        int lineLen = ptr - lineStart;
-        if (lineLen > 0 && lineLen < 256) {
-            char line[256];
-            memcpy(line, lineStart, lineLen);
-            line[lineLen] = '\0';
-            
-            lineCount++;
-            
-            // Watchdog reset every 10 lines + progress logging
-            if (lineCount % 10 == 0) {
-                esp_task_wdt_reset();
-                Serial.printf("[PriceAPI] │  Processed %d lines, %d prices...\n", lineCount, priceCount);
-            }
-            
-            // Skip header (first line)
-            if (lineCount > 1 && lineLen > 10) {
-                // CSV format: "timestamp(UTC)";"datetime(EET)";"price"
-                // Example: "1767996000";"10.01.2026 00:00";"77,53"
-                // USE EET datetime (second column) instead of UTC timestamp
-                char* semi1 = strchr(line, ';');
-                if (semi1) {
-                    *semi1 = '\0';  // Null-terminate timestamp field
-                    char* semi2 = strchr(semi1 + 1, ';');
-                    if (semi2) {
-                        *semi2 = '\0';  // Null-terminate datetime field
-                        
-                        char* timestampStr = line;
-                        char* datetimeStr = semi1 + 1;
-                        char* priceStr = semi2 + 1;
-                        
-                        // Remove quotes from EET datetime: "18.01.2026 00:00" -> 18.01.2026 00:00
-                        if (datetimeStr[0] == '"') datetimeStr++;
-                        char* endQuote = strchr(datetimeStr, '"');
-                        if (endQuote) *endQuote = '\0';
-                        
-                        // Parse EET datetime: "18.01.2026 00:00"
-                        // Format: DD.MM.YYYY HH:MM
-                        struct tm timeinfo = {0};
-                        int day, month, year, hour, minute;
-                        if (sscanf(datetimeStr, "%d.%d.%d %d:%d", &day, &month, &year, &hour, &minute) == 5) {
-                            timeinfo.tm_mday = day;
-                            timeinfo.tm_mon = month - 1;  // 0-11
-                            timeinfo.tm_year = year - 1900;
-                            timeinfo.tm_hour = hour;
-                            timeinfo.tm_min = minute;
-                            timeinfo.tm_sec = 0;
-                            timeinfo.tm_isdst = -1;  // Auto-detect DST
-                        } else {
-                            // Parsing failed, skip this line
-                            if (*ptr == '\n') ptr++;
-                            lineStart = ptr;
-                            lineCount++;
-                            continue;
-                        }
-                        
-                        // Convert to timestamp - mktime interprets as local time (EET/EEST)
-                        time_t timestamp = mktime(&timeinfo);
-                        if (timestamp == -1) {
-                            // Invalid time, skip
-                            if (*ptr == '\n') ptr++;
-                            lineStart = ptr;
-                            lineCount++;
-                            continue;
-                        }
-                        
-                        // Remove quotes from price: "77,53" -> 77,53
-                        if (priceStr[0] == '"') priceStr++;
-                        endQuote = strchr(priceStr, '"');
-                        if (endQuote) *endQuote = '\0';
-                        
-                        // Replace comma with dot: "77,53" -> "77.53"
-                        char* comma = strchr(priceStr, ',');
-                        if (comma) *comma = '.';
-                        
-                        // Parse price (EUR/MWh)
-                        float eurMwh = atof(priceStr);
-                        float price = convertPrice(eurMwh);
-                        
-                        // Create date key (YYYY-MM-DD) from EET time
-                        struct tm* timeinfo_ptr = localtime(&timestamp);
-                        char dateKey[11];
-                        strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", timeinfo_ptr);
-                        String dateKeyStr(dateKey);
-                        
-                        // Store raw 15min entry for cloud
-                        PriceEntry rawEntry;
-                        rawEntry.timestamp = timestamp;
-                        rawEntry.price = price;
-                        _raw15Cache[dateKeyStr].push_back(rawEntry);
-
-                        // Aggregate 2x15min -> 30min for device
-                        if (!hasPendingPrice) {
-                            // First 15min of the pair
-                            pendingPrice = price;
-                            pendingTimestamp = timestamp;
-                            strncpy(pendingDateKey, dateKey, sizeof(pendingDateKey) - 1);
-                            hasPendingPrice = true;
-                        } else {
-                            // Second 15min - calculate average and save
-                            float avgPrice = (pendingPrice + price) / 2.0;
-                            
-                            PriceEntry entry;
-                            entry.timestamp = pendingTimestamp;
-                            entry.price = avgPrice;
-                            
-                            _priceCache[String(pendingDateKey)].push_back(entry);
-                            priceCount++;
-                            
-                            hasPendingPrice = false;
-                        }
-                    }
-                }
-            }
+        // Create date key from UTC timestamp
+        struct tm timeinfo;
+        gmtime_r(&timestamp, &timeinfo);
+        char dateKey[11];
+        strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", &timeinfo);
+        String dateKeyStr(dateKey);
+        
+        // Store raw 15min entry
+        PriceEntry rawEntry;
+        rawEntry.timestamp = timestamp;
+        rawEntry.price = price;
+        _raw15Cache[dateKeyStr].push_back(rawEntry);
+        
+        // Aggregate 2x15min -> 30min for device
+        if (!hasPendingPrice) {
+            pendingPrice = price;
+            pendingTimestamp = timestamp;
+            strncpy(pendingDateKey, dateKey, sizeof(pendingDateKey) - 1);
+            hasPendingPrice = true;
+        } else {
+            float avgPrice = (pendingPrice + price) / 2.0;
+            PriceEntry entry;
+            entry.timestamp = pendingTimestamp;
+            entry.price = avgPrice;
+            _priceCache[String(pendingDateKey)].push_back(entry);
+            priceCount++;
+            hasPendingPrice = false;
         }
         
-        // Move to next line
-        if (*ptr == '\n') ptr++;
-        lineStart = ptr;
+        if (priceCount % 10 == 0) {
+            esp_task_wdt_reset();
+        }
     }
     
     // Handle odd number of prices
@@ -288,74 +145,15 @@ bool PriceAPI::parseEleringCSV(const String& csv) {
     }
     
     unsigned long parseTime = millis() - parseStart;
-    Serial.printf("[PriceAPI] │  Parsed %d lines in %lu ms\n", lineCount, parseTime);
-    Serial.printf("[PriceAPI] └─ Aggregated %d 30min prices from %d 15min prices\n", priceCount, lineCount - 1);
+    Serial.printf("[PriceAPI] │  Parsed in %lu ms\n", parseTime);
+    Serial.printf("[PriceAPI] └─ Aggregated %d 30min prices from %d 15min prices (UTC)\n", priceCount, prices.size());
     
-    // Validate results
     if (priceCount == 0) {
-        Serial.println("[PriceAPI] ❌ ERROR: No prices parsed from CSV!");
-        Serial.println("[PriceAPI]    Possible causes:");
-        Serial.println("[PriceAPI]    • Invalid CSV format");
-        Serial.println("[PriceAPI]    • Incorrect date range");
-        Serial.println("[PriceAPI]    • API returned empty data");
+        Serial.println("[PriceAPI] ❌ ERROR: No prices parsed from JSON!");
         return false;
     }
     
-    // DEBUG: Show what's in cache
-    Serial.println("[PriceAPI] ✅ Cache contents:");
-    for (const auto& dayEntry : _priceCache) {
-        Serial.printf("[PriceAPI]   Date: %s, Prices: %d\n", dayEntry.first.c_str(), dayEntry.second.size());
-        if (dayEntry.second.size() > 0) {
-            Serial.printf("[PriceAPI]     First: %ld (%.2f c/kWh)\n", 
-                dayEntry.second[0].timestamp, dayEntry.second[0].price);
-            Serial.printf("[PriceAPI]     Last:  %ld (%.2f c/kWh)\n", 
-                dayEntry.second.back().timestamp, dayEntry.second.back().price);
-        } else {
-            Serial.printf("[PriceAPI]   ⚠️  WARNING: Date %s has 0 prices!\n", dayEntry.first.c_str());
-        }
-    }
-    
-    esp_task_wdt_reset();
-    return priceCount > 0;
-}
-
-time_t PriceAPI::parseTimestamp(const String& date, const String& time) {
-    // Parse "DD.MM.YYYY" and "HH:MM"
-    // Example: "09.01.2026" and "14:00"
-    
-    int day, month, year, hour, minute;
-    
-    // Parse date: DD.MM.YYYY
-    sscanf(date.c_str(), "%d.%d.%d", &day, &month, &year);
-    
-    // Parse time: HH:MM
-    sscanf(time.c_str(), "%d:%d", &hour, &minute);
-    
-    // DEBUG first entry
-    static bool firstParse = true;
-    if (firstParse) {
-        Serial.printf("[PriceAPI] First timestamp parse: %s %s -> %02d.%02d.%04d %02d:%02d\n",
-            date.c_str(), time.c_str(), day, month, year, hour, minute);
-        firstParse = false;
-    }
-    
-    // Create tm struct
-    struct tm timeinfo = {0};  // Zero-initialize
-    timeinfo.tm_year = year - 1900;
-    timeinfo.tm_mon = month - 1;
-    timeinfo.tm_mday = day;
-    timeinfo.tm_hour = hour;
-    timeinfo.tm_min = minute;
-    timeinfo.tm_sec = 0;
-    timeinfo.tm_isdst = 0;  // No DST for winter (EET), 1 for summer (EEST)
-    
-    time_t result = mktime(&timeinfo);
-    
-    if (result == -1) {
-        Serial.printf("[PriceAPI] ERROR: mktime failed for %s %s\n", date.c_str(), time.c_str());
-    }
-    
-    return result;
+    return true;
 }
 
 float PriceAPI::convertPrice(float eurMwh) {

@@ -60,11 +60,8 @@ private:
     std::map<String, std::vector<PriceEntry>> _priceCache;
     std::map<String, std::vector<PriceEntry>> _raw15Cache;
     
-    // Parse CSV response from Elering API
-    bool parseEleringCSV(const String& csv);
-    
-    // Convert timestamp strings to epoch
-    time_t parseTimestamp(const String& date, const String& time);
+    // Parse JSON response from Elering API (UTC timestamps)
+    bool parseEleringJSON(const String& json);
     
     // Convert EUR/MWh to c/kWh
     float convertPrice(float eurMwh);

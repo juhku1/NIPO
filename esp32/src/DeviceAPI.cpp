@@ -374,7 +374,7 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
     
     for (const auto& period : periods) {
         struct tm timeinfo;
-        localtime_r(&period.start, &timeinfo);
+        localtime_r(&period.start, &timeinfo);  // EET (configTzTime)
         int weekday = timeinfo.tm_wday == 0 ? 6 : timeinfo.tm_wday - 1;  // Convert Sunday=0 to Monday=0
         periodsByWeekday[weekday].push_back(period);
     }
@@ -401,10 +401,13 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
             uint8_t startVal, endVal;
             
             if (i < dayPeriods.size()) {
-                // Convert timestamps to slots
+                // Convert timestamps to EET (heat pump expects local time)
                 struct tm startTime, endTime;
                 localtime_r(&dayPeriods[i].start, &startTime);
                 localtime_r(&dayPeriods[i].end, &endTime);
+                
+                Serial.printf("[DeviceAPI] Weekday %d Period %d: timestamp=%ld -> %02d:%02d EET\n", 
+                    weekday, i, dayPeriods[i].start, startTime.tm_hour, startTime.tm_min);
                 
                 startVal = timeToSlot(startTime.tm_hour, startTime.tm_min);
                 endVal = timeToSlot(endTime.tm_hour, endTime.tm_min);

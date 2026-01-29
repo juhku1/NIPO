@@ -20,7 +20,9 @@ Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes,
 
 time_t Optimizer::roundToSlotBoundary(time_t timestamp) {
     // Round down to slot boundary (e.g., 14:37 -> 14:30 for 30-min slots)
-    struct tm* timeinfo = localtime(&timestamp);
+    // All times are UTC
+    struct tm timeinfo_storage;
+    struct tm* timeinfo = gmtime_r(&timestamp, &timeinfo_storage);
     
     int totalMinutes = timeinfo->tm_hour * 60 + timeinfo->tm_min;
     int slotMinutes = (totalMinutes / _slotMinutes) * _slotMinutes;
@@ -29,6 +31,7 @@ time_t Optimizer::roundToSlotBoundary(time_t timestamp) {
     timeinfo->tm_min = slotMinutes % 60;
     timeinfo->tm_sec = 0;
     
+    // Convert back to UTC timestamp (no timezone offsets)
     return mktime(timeinfo);
 }
 
