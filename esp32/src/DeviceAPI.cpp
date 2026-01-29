@@ -553,10 +553,11 @@ bool DeviceAPI::syncTimeFromDevice() {
     timeinfo.tm_min = minute;
     timeinfo.tm_sec = second;
     
-    // Heat pump time is in EET (local time), use it directly
-    // The system timezone is already configured as EET via configTzTime
+    // Heat pump time is in EET (UTC+2), convert to UTC for system time
     timeinfo.tm_isdst = -1;
     time_t deviceTime = mktime(&timeinfo);
+    // Subtract 2 hours to get UTC (7200 seconds)
+    deviceTime -= 7200;
     struct timeval tv = { .tv_sec = deviceTime, .tv_usec = 0 };
     settimeofday(&tv, nullptr);
     
