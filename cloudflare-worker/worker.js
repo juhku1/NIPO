@@ -686,6 +686,15 @@ export default {
 
     // Serve static files
     try {
+      return await getAssetFromKV(
+        {
+          request,
+          waitUntil: () => {},
+        },
+        {
+          ASSET_NAMESPACE: env.__STATIC_CONTENT,
+          ASSET_MANIFEST: {},
+        }
       );
     } catch (e) {
       console.error('Asset error:', e.message);
