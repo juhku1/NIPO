@@ -5,6 +5,7 @@
 #include "DeviceAPI.h"
 #include <base64.h>
 #include <sys/time.h>
+#include <time.h>
 
 DeviceAPI::DeviceAPI(const char* ip, const char* username, const char* password) {
     _baseUrl = String("http://") + ip;
@@ -369,13 +370,19 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
         48   // Sunday
     };
     
-    // Group periods by weekday
+    // Helper: use localtime() so weekday follows configured TZ (handles DST automatically)
+    auto getLocalWeekday = [](time_t timestamp) -> int {
+        struct tm local_tm;
+        localtime_r(&timestamp, &local_tm);
+        int weekday = local_tm.tm_wday; // 0 = Sunday
+        return (weekday + 6) % 7;       // convert to Monday=0
+    };
+    
+    // Group periods by weekday (using date calculation, no timezone conversion)
     std::map<int, std::vector<OptimizedPeriod>> periodsByWeekday;
     
     for (const auto& period : periods) {
-        struct tm timeinfo;
-        localtime_r(&period.start, &timeinfo);  // EET (configTzTime)
-        int weekday = timeinfo.tm_wday == 0 ? 6 : timeinfo.tm_wday - 1;  // Convert Sunday=0 to Monday=0
+        int weekday = getLocalWeekday(period.start);
         periodsByWeekday[weekday].push_back(period);
     }
     
@@ -401,16 +408,16 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
             uint8_t startVal, endVal;
             
             if (i < dayPeriods.size()) {
-                // Convert timestamps to EET (heat pump expects local time)
-                struct tm startTime, endTime;
-                localtime_r(&dayPeriods[i].start, &startTime);
-                localtime_r(&dayPeriods[i].end, &endTime);
-                
-                Serial.printf("[DeviceAPI] Weekday %d Period %d: timestamp=%ld -> %02d:%02d EET\n", 
-                    weekday, i, dayPeriods[i].start, startTime.tm_hour, startTime.tm_min);
-                
-                startVal = timeToSlot(startTime.tm_hour, startTime.tm_min);
-                endVal = timeToSlot(endTime.tm_hour, endTime.tm_min);
+                struct tm startLocal;
+                struct tm endLocal;
+                localtime_r(&dayPeriods[i].start, &startLocal);
+                localtime_r(&dayPeriods[i].end, &endLocal);
+
+                Serial.printf("[DeviceAPI] Weekday %d Period %d: Local %02d:%02d -> %02d:%02d\n",
+                    weekday, i, startLocal.tm_hour, startLocal.tm_min, endLocal.tm_hour, endLocal.tm_min);
+
+                startVal = timeToSlot(startLocal.tm_hour, startLocal.tm_min);
+                endVal = timeToSlot(endLocal.tm_hour, endLocal.tm_min);
             } else {
                 // Empty period
                 startVal = 255;
@@ -556,11 +563,9 @@ bool DeviceAPI::syncTimeFromDevice() {
     timeinfo.tm_min = minute;
     timeinfo.tm_sec = second;
     
-    // Heat pump time is in EET (UTC+2), convert to UTC for system time
+    // Heat pump reports local (EET/EEST) time; mktime() converts using configured TZ
     timeinfo.tm_isdst = -1;
     time_t deviceTime = mktime(&timeinfo);
-    // Subtract 2 hours to get UTC (7200 seconds)
-    deviceTime -= 7200;
     struct timeval tv = { .tv_sec = deviceTime, .tv_usec = 0 };
     settimeofday(&tv, nullptr);
     

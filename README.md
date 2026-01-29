@@ -69,6 +69,18 @@ cd cloudflare-worker
 wrangler deploy
 ```
 
+### Schedule audit tool
+
+Kun haluat varmistaa, että optimizerin tuottamat jaksot näkyvät identtisinä sekä Cloudflaren UI:ssa että lämpöpumpun ajastimessa, käytä uutta tarkistusskriptiä:
+
+```bash
+python3 scripts/schedule_audit.py --date 2026-01-30 \\
+   --local-url http://192.168.68.140/api \\
+   --cloudflare-url https://nipo.juhku1.workers.dev/api
+```
+
+Skripti hakee kolme eri lähdettä (ESP32:n `/api/schedules`, Cloudflare Worker ja `/api/device/timer`) ja raportoi mahdolliset erot, joten näet heti, jos jokin vaihe ei vastaa optimizerin tuottamia arvoja.
+
 **Web UI päivitys:**
 Web UI:n lähdekoodi löytyy kansiosta `web-ui/`. Kaikki muutokset (HTML, CSS, JS) päivittyvät sekä ESP32:lle että Cloudflare Pagesiin.
 

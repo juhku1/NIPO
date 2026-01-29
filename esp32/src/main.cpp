@@ -18,6 +18,7 @@
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
 #include <Adafruit_NeoPixel.h>
+#include <cstdlib>
 #include <vector>
 #include <set>
 #include <cctype>
@@ -44,6 +45,11 @@ WiFiClient wifiClient;
 PriceAPI priceAPI("fi");  // Finland prices
 DeviceAPI* deviceAPI = nullptr;  // Created after config loaded
 Optimizer* optimizer = nullptr;   // Created after config loaded
+
+static void configureTimezone() {
+    setenv("TZ", "EET-2EEST,M3.5.0/3,M10.5.0/4", 1);
+    tzset();
+}
 
 // Optimized periods (shared between optimize and update)
 std::vector<Period> optimizedPeriods;
@@ -312,6 +318,7 @@ void setup() {
     
     // Load configuration
     loadConfig();
+    configureTimezone();
     applyLedBrightness();
     strip.show();
     Serial.println("✓ RGB LED initialized (Green)");
@@ -380,8 +387,8 @@ void setup() {
                     Serial.println("✗ Time synchronization from heat pump failed");
                     Serial.println("  Falling back to NTP time sync...");
                     
-                    // Configure NTP
-                    configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                    // Configure NTP with EET timezone (winter: UTC+2, summer: UTC+3)
+                    configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
                     Serial.print("  Waiting for NTP sync");
                     
                     int retries = 0;
@@ -405,8 +412,8 @@ void setup() {
             } else {
                 Serial.println("\nNo heat pump configured, using NTP for time sync...");
                 
-                // Configure NTP
-                configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+                // Configure NTP with EET timezone (winter: UTC+2, summer: UTC+3)
+                configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
                 Serial.print("  Waiting for NTP sync");
                 
                 int retries = 0;
@@ -1370,6 +1377,87 @@ void setupWebServer() {
         priceAPI.clearCache();  // Clear cache to force refetch
         request->send(200, "application/json", "{\"success\":true,\"message\":\"Fetching fresh prices...\"}");
         runScheduledJob();  // This will now fetch from Elering and push to Cloudflare
+    });
+
+    // API: Fetch prices only (Step 1)
+    server.on("/api/job/fetch-prices", HTTP_POST, [](AsyncWebServerRequest *request) {
+        fetchPrices();
+        request->send(200, "application/json", "{\"success\":true,\"days\":3}");
+    });
+
+    // API: Optimize periods only (Step 2)
+    server.on("/api/job/optimize", HTTP_POST, [](AsyncWebServerRequest *request) {
+        optimizePeriods();
+        request->send(200, "application/json", "{\"success\":true,\"periods\":" + String(optimizedPeriods.size()) + "}");
+    });
+
+    // API: Upload to cloud and update device (Step 3)
+    server.on("/api/job/upload", HTTP_POST, [](AsyncWebServerRequest *request) {
+        updateDeviceTimer();
+        pushSchedulesToCloudflare(optimizedPeriods);
+        request->send(200, "application/json", "{\"success\":true}");
+    });
+
+    // API: Get current device timer settings
+    server.on("/api/device/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
+        if (!deviceAPI) {
+            request->send(500, "application/json", "{\"error\":\"Device not configured\"}");
+            return;
+        }
+
+        std::map<String, uint8_t> timerParams;
+        if (!deviceAPI->getTimer(timerParams)) {
+            request->send(500, "application/json", "{\"error\":\"Failed to fetch timer from device\"}");
+            return;
+        }
+
+        // Convert timer params to periods format
+        JsonDocument doc;
+        JsonArray periods = doc["periods"].to<JsonArray>();
+        
+        const char* weekdayNames[] = {"Ma", "Ti", "Ke", "To", "Pe", "La", "Su"};
+        int weekdayBase[] = {0, 8, 16, 24, 32, 40, 48}; // p0-p7, p8-p15, etc.
+        
+        int totalPeriods = 0;
+        for (int weekday = 0; weekday < 7; weekday++) {
+            int base = weekdayBase[weekday];
+            
+            // Each weekday has 4 periods (8 params: start,end pairs)
+            for (int period = 0; period < 4; period++) {
+                int startIdx = base + period * 2;
+                int endIdx = base + period * 2 + 1;
+                
+                String startParam = "p" + String(startIdx);
+                String endParam = "p" + String(endIdx);
+                
+                uint8_t startSlot = timerParams[startParam];
+                uint8_t endSlot = timerParams[endParam];
+                
+                // Skip empty periods (255 = not set)
+                if (startSlot == 255 || endSlot == 255) continue;
+                
+                // Convert slots to time strings
+                uint8_t startHour, startMin, endHour, endMin;
+                DeviceAPI::slotToTime(startSlot, startHour, startMin);
+                DeviceAPI::slotToTime(endSlot, endHour, endMin);
+                
+                char startTime[6], endTime[6];
+                sprintf(startTime, "%02d:%02d", startHour, startMin);
+                sprintf(endTime, "%02d:%02d", endHour, endMin);
+                
+                JsonObject periodObj = periods.add<JsonObject>();
+                periodObj["weekday"] = weekdayNames[weekday];
+                periodObj["start"] = startTime;
+                periodObj["end"] = endTime;
+                totalPeriods++;
+            }
+        }
+        
+        doc["total_periods"] = totalPeriods;
+
+        String payload;
+        serializeJson(doc, payload);
+        request->send(200, "application/json", payload);
     });
     
     

@@ -6,6 +6,7 @@ let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
 let priceDate = new Date(); // Current date for price chart
+const ELERING_PRICE_ENDPOINT = 'https://dashboard.elering.ee/api/nps/price';
 
 // Job step status tracking
 let jobStepStatus = {
@@ -508,28 +509,47 @@ function updateConnectionStatus() {
 // Fetch and display prices with schedules overlaid
 async function fetchPrices() {
     try {
-        // Use local date to avoid timezone issues (UTC conversion would shift date at midnight)
-        const year = priceDate.getFullYear();
-        const month = String(priceDate.getMonth() + 1).padStart(2, '0');
-        const day = String(priceDate.getDate()).padStart(2, '0');
-        const dateStr = `${year}-${month}-${day}`;
-        
-        // Always use Cloudflare API for prices (ESP32 doesn't support date parameter)
-        const apiUrl = `${SCHEDULES_API_BASE}/prices?date=${dateStr}`;
-        
-        console.log('[PRICES] Date:', dateStr, 'URL:', apiUrl);
-        
-        const response = await fetch(apiUrl);
-        const data = await response.json();
-        
-        // Update date display
+        const response = await fetch(ELERING_PRICE_ENDPOINT);
+        if (!response.ok) {
+            throw new Error(`[PRICES] Elering API returned ${response.status}`);
+        }
+
+        const payload = await response.json();
+        const finnishData = payload?.data?.fi || payload?.fi || [];
+
         updatePriceDateDisplay();
-        
-        if (data.prices && data.prices.length > 0) {
-            currentPrices = data.prices;
-            renderPriceChart(data.prices);
+
+        if (!Array.isArray(finnishData) || finnishData.length === 0) {
+            console.warn('[PRICES] No Finnish price data in API response');
+            currentPrices = [];
+            if (priceChart) priceChart.destroy();
+            const canvas = document.getElementById('price-chart');
+            if (canvas) canvas.style.display = 'none';
+            return;
+        }
+
+        const targetYear = priceDate.getFullYear();
+        const targetMonth = priceDate.getMonth();
+        const targetDay = priceDate.getDate();
+
+        const filteredPrices = finnishData
+            .filter(entry => {
+                const entryDate = new Date(entry.timestamp * 1000);
+                return (
+                    entryDate.getFullYear() === targetYear &&
+                    entryDate.getMonth() === targetMonth &&
+                    entryDate.getDate() === targetDay
+                );
+            })
+            .map(entry => ({
+                timestamp: entry.timestamp,
+                price: entry.price
+            }));
+
+        if (filteredPrices.length > 0) {
+            currentPrices = filteredPrices;
+            renderPriceChart(filteredPrices);
         } else {
-            // No data for this date
             currentPrices = [];
             if (priceChart) priceChart.destroy();
             const canvas = document.getElementById('price-chart');

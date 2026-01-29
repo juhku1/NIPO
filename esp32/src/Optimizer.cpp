@@ -19,20 +19,12 @@ Optimizer::Optimizer(float totalHours, int maxPeriods, int slotMinutes,
 }
 
 time_t Optimizer::roundToSlotBoundary(time_t timestamp) {
-    // Round down to slot boundary (e.g., 14:37 -> 14:30 for 30-min slots)
-    // All times are UTC
-    struct tm timeinfo_storage;
-    struct tm* timeinfo = gmtime_r(&timestamp, &timeinfo_storage);
-    
-    int totalMinutes = timeinfo->tm_hour * 60 + timeinfo->tm_min;
-    int slotMinutes = (totalMinutes / _slotMinutes) * _slotMinutes;
-    
-    timeinfo->tm_hour = slotMinutes / 60;
-    timeinfo->tm_min = slotMinutes % 60;
-    timeinfo->tm_sec = 0;
-    
-    // Convert back to UTC timestamp (no timezone offsets)
-    return mktime(timeinfo);
+    // Round down using pure epoch math to avoid TZ/DST side-effects
+    time_t slotSeconds = _slotMinutes * 60;
+    if (slotSeconds <= 0) {
+        return timestamp;
+    }
+    return (timestamp / slotSeconds) * slotSeconds;
 }
 
 std::vector<PriceSlot> Optimizer::aggregateToSlots(const std::vector<PriceEntry>& prices) {

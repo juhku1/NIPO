@@ -101,9 +101,9 @@ bool PriceAPI::parseEleringJSON(const String& json) {
         float eurMwh = item["price"].as<float>();
         float price = convertPrice(eurMwh);
         
-        // Create date key from UTC timestamp
+        // Create date key using localtime so day boundaries follow configured TZ
         struct tm timeinfo;
-        gmtime_r(&timestamp, &timeinfo);
+        localtime_r(&timestamp, &timeinfo);
         char dateKey[11];
         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", &timeinfo);
         String dateKeyStr(dateKey);
