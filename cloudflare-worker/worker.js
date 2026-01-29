@@ -138,10 +138,8 @@ export default {
           ORDER BY timestamp ASC
         `).bind(date).all();
 
-        const prices = result.results.map(p => ({
-          ...p,
-          timestamp: p.timestamp.endsWith('Z') ? p.timestamp : p.timestamp + 'Z'
-        }));
+        // Timestamps are stored in EET format without Z suffix
+        const prices = result.results;
 
         return new Response(JSON.stringify({
           prices: prices,

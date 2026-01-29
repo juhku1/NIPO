@@ -1620,11 +1620,11 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string with Z suffix
+                    // Format timestamp as ISO string in EET (local time)
                     struct tm timeBuf;
-                    gmtime_r(&entry.timestamp, &timeBuf);
+                    localtime_r(&entry.timestamp, &timeBuf);
                     char isoTimestamp[30];
-                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
+                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S", &timeBuf);
                     
                     priceObj["timestamp"] = isoTimestamp;
                     priceObj["price"] = entry.price;
@@ -3913,9 +3913,9 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
             
             for (const auto& entry : prices) {
                 struct tm timeBuf;
-                gmtime_r(&entry.timestamp, &timeBuf);
+                localtime_r(&entry.timestamp, &timeBuf);
                 char isoTimestamp[30];
-                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
+                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S", &timeBuf);
 
                 JsonObject priceObj = pricesArray.add<JsonObject>();
                 priceObj["timestamp"] = isoTimestamp;
@@ -3974,12 +3974,12 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
 
     for (const auto& period : periods) {
         struct tm startTimeBuf, endTimeBuf;
-        gmtime_r(&period.start, &startTimeBuf);
-        gmtime_r(&period.end, &endTimeBuf);
+        localtime_r(&period.start, &startTimeBuf);
+        localtime_r(&period.end, &endTimeBuf);
         
         char startISO[30], endISO[30];
-        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S.000Z", &startTimeBuf);
-        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S.000Z", &endTimeBuf);
+        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S", &startTimeBuf);
+        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S", &endTimeBuf);
 
         JsonObject scheduleObj = schedulesArray.add<JsonObject>();
         scheduleObj["start"] = startISO;
