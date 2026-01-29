@@ -402,11 +402,10 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
             
             if (i < dayPeriods.size()) {
                 // Convert timestamps to slots
-                // NOTE: Use gmtime_r() because timestamps from mktime() are already in EET
-                // Using localtime_r() would add +2h offset again, causing wrong timer values
+                // Timestamps are in EET (from mktime), use localtime_r to interpret correctly
                 struct tm startTime, endTime;
-                gmtime_r(&dayPeriods[i].start, &startTime);
-                gmtime_r(&dayPeriods[i].end, &endTime);
+                localtime_r(&dayPeriods[i].start, &startTime);
+                localtime_r(&dayPeriods[i].end, &endTime);
                 
                 startVal = timeToSlot(startTime.tm_hour, startTime.tm_min);
                 endVal = timeToSlot(endTime.tm_hour, endTime.tm_min);
