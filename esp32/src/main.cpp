@@ -3667,16 +3667,6 @@ void fetchPrices() {
     strcat(tomorrowStart, tzFormatted);
     strcat(tomorrowEnd, tzFormatted);
     
-    // DAY AFTER TOMORROW: Start = 00:00:00, End = 23:59:59
-    time_t dayAfterTomorrow_t = mktime(&today) + (2 * 86400);  // +2 days
-    struct tm* dayAfterTomorrow = localtime(&dayAfterTomorrow_t);
-    
-    char dayAfterStart[50], dayAfterEnd[50];
-    strftime(dayAfterStart, sizeof(dayAfterStart), "%Y-%m-%dT00:00:00", dayAfterTomorrow);
-    strftime(dayAfterEnd, sizeof(dayAfterEnd), "%Y-%m-%dT23:59:59", dayAfterTomorrow);
-    strcat(dayAfterStart, tzFormatted);
-    strcat(dayAfterEnd, tzFormatted);
-    
     Serial.printf("   └─ Fetching TODAY: %s to %s\n", todayStart, todayEnd);
     Serial.printf("[DEBUG] About to call priceAPI.fetchPrices for TODAY\n");
     
@@ -3705,21 +3695,8 @@ void fetchPrices() {
         Serial.println("   ⚠️ Tomorrow's prices not yet available (published after 15:00)");
     }
     
-    // Fetch DAY AFTER TOMORROW prices
-    Serial.printf("   └─ Fetching DAY AFTER TOMORROW: %s to %s\n", dayAfterStart, dayAfterEnd);
-    Serial.printf("[DEBUG] About to call priceAPI.fetchPrices for DAY AFTER\n");
-    
-    bool successDayAfter = priceAPI.fetchPrices(dayAfterStart, dayAfterEnd);
-    Serial.printf("[DEBUG] priceAPI.fetchPrices for DAY AFTER returned: %s\n", successDayAfter ? "true" : "false");
-    
-    if (successDayAfter) {
-        Serial.println("   ✅ Day after tomorrow's prices fetched successfully!");
-    } else {
-        Serial.println("   ⚠️ Day after tomorrow's prices not yet available");
-    }
-    
     // Show summary
-    if (successToday || successTomorrow || successDayAfter) {
+    if (successToday || successTomorrow) {
         Serial.printf("[DEBUG] At least one fetch succeeded, getting cached prices...\n");
         auto devicePrices = priceAPI.getAllPrices();      // 30min for device
         auto rawPrices = priceAPI.getAllRawPrices();      // 15min for cloud
