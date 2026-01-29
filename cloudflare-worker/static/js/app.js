@@ -6,7 +6,7 @@ let latestTelemetry = null;
 let currentPrices = []; // Store prices for history chart
 let currentSchedules = []; // Store schedules for history chart
 let priceDate = new Date(); // Current date for price chart
-const ELERING_PRICE_ENDPOINT = 'https://dashboard.elering.ee/api/nps/price';
+const ELERING_PRICE_ENDPOINT = `${SCHEDULES_API_BASE}/elering/prices`;
 
 // Job step status tracking
 let jobStepStatus = {

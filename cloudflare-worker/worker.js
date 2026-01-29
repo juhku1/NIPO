@@ -1,5 +1,7 @@
 import { getAssetFromKV } from '@cloudflare/kv-asset-handler';
 
+const ELERING_PRICE_URL = 'https://dashboard.elering.ee/api/nps/price';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -171,6 +173,43 @@ export default {
           count: prices.length
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
+    // GET /api/elering/prices - Proxy Elering JSON API (avoids CORS in browsers)
+    if (url.pathname === '/api/elering/prices' && request.method === 'GET') {
+      try {
+        const eleringResponse = await fetch(ELERING_PRICE_URL, {
+          cf: {
+            cacheTtl: 300,
+            cacheEverything: true
+          }
+        });
+
+        if (!eleringResponse.ok) {
+          return new Response(JSON.stringify({
+            error: 'Failed to fetch Elering prices',
+            status: eleringResponse.status
+          }), {
+            status: 502,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const data = await eleringResponse.text();
+
+        return new Response(data, {
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json',
+            'Cache-Control': 'public, max-age=300'
+          }
         });
       } catch (error) {
         return new Response(JSON.stringify({ error: error.message }), {
