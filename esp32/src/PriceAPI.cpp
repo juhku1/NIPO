@@ -26,9 +26,14 @@ bool PriceAPI::fetchPrices(const char* startDateTime, const char* endDateTime) {
     client.setInsecure();  // Skip SSL certificate validation for HTTPS
     
     HTTPClient http;
-    // Use JSON API - no date parameters needed, returns all available data
+
+    // Build day-specific query so we always receive the full 24h window
+    String area = _country;
+    area.toUpperCase();
+    String url = String(ELERING_API_URL) + "?start=" + startDateTime + "&end=" + endDateTime + "&pricearea=" + area;
     Serial.printf("[PriceAPI] Fetching from JSON API (UTC timestamps)\n");
-    http.begin(client, ELERING_API_URL);
+    Serial.printf("[PriceAPI] URL: %s\n", url.c_str());
+    http.begin(client, url.c_str());
     http.setTimeout(30000);  // 30 seconds timeout
     int httpCode = http.GET();
     if (httpCode != 200) {
@@ -86,15 +91,13 @@ bool PriceAPI::parseEleringJSON(const String& json) {
         return false;
     }
     
-    // Clear existing cache (we're fetching all available data)
-    _raw15Cache.clear();
-    _priceCache.clear();
-    
     int priceCount = 0;
     bool hasPendingPrice = false;
     float pendingPrice = 0;
     time_t pendingTimestamp = 0;
     char pendingDateKey[11] = {0};
+
+    std::set<String> touchedDates;
     
     for (JsonObject item : prices) {
         time_t timestamp = item["timestamp"].as<long>();  // UTC timestamp
@@ -108,6 +111,13 @@ bool PriceAPI::parseEleringJSON(const String& json) {
         strftime(dateKey, sizeof(dateKey), "%Y-%m-%d", &timeinfo);
         String dateKeyStr(dateKey);
         
+        // Clear previous cache entries the first time we encounter this date during this fetch
+        if (touchedDates.find(dateKeyStr) == touchedDates.end()) {
+            _raw15Cache[dateKeyStr].clear();
+            _priceCache[dateKeyStr].clear();
+            touchedDates.insert(dateKeyStr);
+        }
+
         // Store raw 15min entry
         PriceEntry rawEntry;
         rawEntry.timestamp = timestamp;
