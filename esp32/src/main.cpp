@@ -1620,11 +1620,11 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string in EET (local time)
+                    // Format timestamp as ISO string in EET with timezone offset
                     struct tm timeBuf;
                     localtime_r(&entry.timestamp, &timeBuf);
                     char isoTimestamp[30];
-                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S", &timeBuf);
+                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S+02:00", &timeBuf);
                     
                     priceObj["timestamp"] = isoTimestamp;
                     priceObj["price"] = entry.price;
@@ -3915,7 +3915,7 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
                 struct tm timeBuf;
                 localtime_r(&entry.timestamp, &timeBuf);
                 char isoTimestamp[30];
-                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S", &timeBuf);
+                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S+02:00", &timeBuf);
 
                 JsonObject priceObj = pricesArray.add<JsonObject>();
                 priceObj["timestamp"] = isoTimestamp;
@@ -3978,8 +3978,8 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
         localtime_r(&period.end, &endTimeBuf);
         
         char startISO[30], endISO[30];
-        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S", &startTimeBuf);
-        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S", &endTimeBuf);
+        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S+02:00", &startTimeBuf);
+        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S+02:00", &endTimeBuf);
 
         JsonObject scheduleObj = schedulesArray.add<JsonObject>();
         scheduleObj["start"] = startISO;

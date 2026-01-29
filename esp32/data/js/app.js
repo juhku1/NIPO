@@ -34,15 +34,6 @@ let currentTab = 0;
 const defaultVisibleFields = ['tep1', 'tep2', 'tep4', 'tep8', 'tep9', 'pwr', 'st1'];
 let visibleTelemetryFields = JSON.parse(localStorage.getItem('nipo_visible_fields') || JSON.stringify(defaultVisibleFields));
 
-// Parse EET timestamp (without timezone info) as local EET time
-// Input: "2026-01-29T07:30:00" (EET)
-// Output: Date object representing that exact EET time
-function parseEETTimestamp(eetString) {
-    // Add explicit EET timezone (+02:00 winter, +03:00 summer DST)
-    // For simplicity, use +02:00 (proper DST handling would check date)
-    return new Date(eetString + '+02:00');
-}
-
 // Save preferences to localStorage
 function savePreferences() {
     localStorage.setItem('nipo_chart_prefs', JSON.stringify({
@@ -696,7 +687,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
     }
     
     const VAT = 1.255; // 25.5% ALV
-    const labels = prices.map(p => parseEETTimestamp(p.timestamp));
+    const labels = prices.map(p => new Date(p.timestamp));
     const values = prices.map(p => p.price * VAT); // Add VAT to display prices
     
     // Create annotation boxes for each schedule period
@@ -704,8 +695,8 @@ function renderPriceChartWithSchedules(prices, schedules) {
     schedules.forEach((schedule, index) => {
         annotations[`schedule${index}`] = {
             type: 'box',
-            xMin: parseEETTimestamp(schedule.start),
-            xMax: parseEETTimestamp(schedule.end),
+            xMin: new Date(schedule.start),
+            xMax: new Date(schedule.end),
             backgroundColor: 'rgba(248, 113, 113, 0.2)',
             borderColor: '#f87171',
             borderWidth: 2
@@ -715,7 +706,7 @@ function renderPriceChartWithSchedules(prices, schedules) {
     // Add current time indicator
     const now = new Date();
     const currentPrice = prices.find(p => {
-        const pTime = parseEETTimestamp(p.timestamp);
+        const pTime = new Date(p.timestamp);
         return pTime <= now && pTime > new Date(now - 30 * 60000); // Within last 30 min
     });
     
@@ -923,10 +914,10 @@ function updateScheduleLegend(schedules) {
     
     // Add each reduction period
     schedules.forEach((schedule, index) => {
-        const startTime = parseEETTimestamp(schedule.start).toLocaleTimeString('fi-FI', { 
+        const startTime = new Date(schedule.start).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
         });
-        const endTime = parseEETTimestamp(schedule.end).toLocaleTimeString('fi-FI', { 
+        const endTime = new Date(schedule.end).toLocaleTimeString('fi-FI', { 
             hour: '2-digit', minute: '2-digit' 
         });
         
@@ -1032,7 +1023,7 @@ function renderHistoryChart(entries, hours = 24) {
     // Match prices to telemetry timestamps and convert to percentage
     const priceData = timestamps.map(timestamp => {
         const price = currentPrices.find(p => {
-            const priceTime = parseEETTimestamp(p.timestamp);
+            const priceTime = new Date(p.timestamp);
             // Match within 15 minute window
             return Math.abs(priceTime - timestamp) < 15 * 60 * 1000;
         });
@@ -1148,8 +1139,8 @@ function renderHistoryChart(entries, hours = 24) {
     currentSchedules.forEach((schedule, index) => {
         annotations[`schedule${index}`] = {
             type: 'box',
-            xMin: parseEETTimestamp(schedule.start),
-            xMax: parseEETTimestamp(schedule.end),
+            xMin: new Date(schedule.start),
+            xMax: new Date(schedule.end),
             backgroundColor: 'rgba(248, 113, 113, 0.15)',
             borderColor: 'rgba(248, 113, 113, 0.3)',
             borderWidth: 1,
