@@ -380,8 +380,8 @@ void setup() {
                     Serial.println("✗ Time synchronization from heat pump failed");
                     Serial.println("  Falling back to NTP time sync...");
                     
-                    // Configure NTP with EET timezone (UTC+2, UTC+3 during DST)
-                    configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
+                    // Configure NTP
+                    configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
                     Serial.print("  Waiting for NTP sync");
                     
                     int retries = 0;
@@ -405,8 +405,8 @@ void setup() {
             } else {
                 Serial.println("\nNo heat pump configured, using NTP for time sync...");
                 
-                // Configure NTP with EET timezone (UTC+2, UTC+3 during DST)
-                configTzTime("EET-2EEST,M3.5.0/3,M10.5.0/4", "pool.ntp.org", "time.nist.gov");
+                // Configure NTP
+                configTime(2 * 3600, 0, "pool.ntp.org", "time.nist.gov");
                 Serial.print("  Waiting for NTP sync");
                 
                 int retries = 0;
@@ -1199,8 +1199,8 @@ void setupWebServer() {
         request->send(200, "application/json", response);
     });
     
-    // API: Save network configuration (settings only - no job trigger)
-    server.on("/api/settings/network", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    // API: Save network configuration
+    server.on("/api/network", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
             
         JsonDocument doc;
@@ -1230,13 +1230,14 @@ void setupWebServer() {
         
         saveConfig();
 
-        // Only save - do NOT trigger job or reinit
+        // Reinitialize device connection with new credentials (non-blocking)
+        requestDeviceReinit = true;
+        requestJobRun = true;
         request->send(200, "application/json", "{\"success\":true}");
     });
     
     // API: Save optimization configuration
-    // API: Save optimization configuration (settings only)
-    server.on("/api/settings/optimization", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    server.on("/api/optimization", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
             
         JsonDocument doc;
@@ -1263,14 +1264,15 @@ void setupWebServer() {
         
         saveConfig();
         
-        // Just save - do NOT trigger job
-        Serial.println("✓ Optimization settings saved");
+        // Note: Settings will be applied on next scheduled run or manual "Run Now"
+        Serial.println("\n⚙️ Optimization settings updated");
+        Serial.println("   Settings will be applied on next job run");
         
         request->send(200, "application/json", "{\"success\":true}");
     });
 
     // API: Save LED settings (brightness 0-100)
-    server.on("/api/settings/led", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    server.on("/api/led", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
         JsonDocument doc;
         DeserializationError error = deserializeJson(doc, data);
@@ -1289,7 +1291,7 @@ void setupWebServer() {
     });
 
     // API: Cloudflare settings
-    server.on("/api/settings/cloudflare", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+    server.on("/api/cloudflare", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
         JsonDocument doc;
         DeserializationError error = deserializeJson(doc, data);
@@ -1313,177 +1315,7 @@ void setupWebServer() {
         request->send(200, "application/json", "{\"success\":true}");
     });
     
-    // API: Get current timer settings from heat pump
-    server.on("/api/device/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
-        Serial.println("\n⏰ [API] Get timer settings requested");
-        
-        if (deviceAPI == nullptr) {
-            request->send(400, "application/json", "{\"error\":\"Device not configured\"}");
-            return;
-        }
-        
-        std::map<String, uint8_t> timerParams;
-        if (!deviceAPI->getTimer(timerParams)) {
-            request->send(500, "application/json", "{\"error\":\"Failed to fetch timer from device\"}");
-            return;
-        }
-        
-        // Convert timer params to JSON with human-readable format
-        JsonDocument doc;
-        JsonArray periods = doc["periods"].to<JsonArray>();
-        
-        const char* weekdays[] = {"Ma", "Ti", "Ke", "To", "Pe", "La", "Su"};
-        
-        // Parse p0-p55 into readable periods (7 days × 4 periods × 2 params)
-        for (int day = 0; day < 7; day++) {
-            for (int period = 0; period < 4; period++) {
-                int startIdx = (day * 8) + (period * 2);
-                int endIdx = startIdx + 1;
-                
-                String startKey = "p" + String(startIdx);
-                String endKey = "p" + String(endIdx);
-                
-                uint8_t startSlot = timerParams[startKey];
-                uint8_t endSlot = timerParams[endKey];
-                
-                // Skip empty periods (255 = not set)
-                if (startSlot == 255 || endSlot == 255) {
-                    continue;
-                }
-                
-                // Convert slots to time
-                uint8_t startHour, startMin, endHour, endMin;
-                DeviceAPI::slotToTime(startSlot, startHour, startMin);
-                DeviceAPI::slotToTime(endSlot, endHour, endMin);
-                
-                JsonObject periodObj = periods.add<JsonObject>();
-                periodObj["weekday"] = weekdays[day];
-                periodObj["weekday_num"] = day;
-                periodObj["period_num"] = period;
-                periodObj["start"] = String(startHour) + ":" + (startMin < 10 ? "0" : "") + String(startMin);
-                periodObj["end"] = String(endHour) + ":" + (endMin < 10 ? "0" : "") + String(endMin);
-                periodObj["start_slot"] = startSlot;
-                periodObj["end_slot"] = endSlot;
-            }
-        }
-        
-        doc["total_periods"] = periods.size();
-        
-        String response;
-        serializeJson(doc, response);
-        request->send(200, "application/json", response);
-        
-        Serial.printf("✅ Returned %d active timer periods\n", periods.size());
-    });
-    
-    // JOB STEP APIs - for granular control
-    
-    // Step 2: Fetch prices only (no optimization, no device update)
-    server.on("/api/job/fetch-prices", HTTP_POST, [](AsyncWebServerRequest *request) {
-        Serial.println("\n📊 [JOB-STEP] Fetch prices requested via API");
-        
-        // Build date strings - use hardcoded EET timezone like main fetchPrices() does
-        time_t now;
-        time(&now);
-        
-        struct tm timeinfo;
-        localtime_r(&now, &timeinfo);
-        
-        // Hardcode EET timezone (+02:00) - ESP32 timezone handling is unreliable
-        // URL-encode the + sign as %2B for Elering API
-        const char* tzFormatted = "%2B02:00";
-        
-        // TODAY
-        char todayStart[35], todayEnd[35];
-        strftime(todayStart, sizeof(todayStart), "%Y-%m-%dT00:00:00", &timeinfo);
-        strftime(todayEnd, sizeof(todayEnd), "%Y-%m-%dT23:59:59", &timeinfo);
-        strcat(todayStart, tzFormatted);
-        strcat(todayEnd, tzFormatted);
-        
-        // TOMORROW
-        time_t tomorrow = now + 86400;
-        struct tm tomorrowInfo;
-        localtime_r(&tomorrow, &tomorrowInfo);
-        char tomorrowStart[35], tomorrowEnd[35];
-        strftime(tomorrowStart, sizeof(tomorrowStart), "%Y-%m-%dT00:00:00", &tomorrowInfo);
-        strftime(tomorrowEnd, sizeof(tomorrowEnd), "%Y-%m-%dT23:59:59", &tomorrowInfo);
-        strcat(tomorrowStart, tzFormatted);
-        strcat(tomorrowEnd, tzFormatted);
-        
-        // DAY AFTER
-        time_t dayAfter = now + (2 * 86400);
-        struct tm dayAfterInfo;
-        localtime_r(&dayAfter, &dayAfterInfo);
-        char dayAfterStart[35], dayAfterEnd[35];
-        strftime(dayAfterStart, sizeof(dayAfterStart), "%Y-%m-%dT00:00:00", &dayAfterInfo);
-        strftime(dayAfterEnd, sizeof(dayAfterEnd), "%Y-%m-%dT23:59:59", &dayAfterInfo);
-        strcat(dayAfterStart, tzFormatted);
-        strcat(dayAfterEnd, tzFormatted);
-        
-        // Fetch prices
-        bool success = priceAPI.fetchPrices(todayStart, todayEnd);
-        success = priceAPI.fetchPrices(tomorrowStart, tomorrowEnd) && success;
-        success = priceAPI.fetchPrices(dayAfterStart, dayAfterEnd) && success;
-        
-        if (success) {
-            auto prices = priceAPI.getAllPrices();
-            int dayCount = prices.size();
-            int totalPrices = 0;
-            for (const auto& d : prices) {
-                totalPrices += d.second.size();
-            }
-            
-            Serial.printf("✅ Fetched %d days, %d total prices\n", dayCount, totalPrices);
-            
-            char msg[128];
-            snprintf(msg, sizeof(msg), "{\"success\":true,\"days\":%d,\"total_prices\":%d}", dayCount, totalPrices);
-            request->send(200, "application/json", msg);
-        } else {
-            Serial.println("❌ Price fetch failed");
-            request->send(500, "application/json", "{\"success\":false,\"message\":\"Price fetch failed\"}");
-        }
-    });
-    
-    // Step 3: Optimize and update device timer only (no cloud upload)
-    server.on("/api/job/optimize", HTTP_POST, [](AsyncWebServerRequest *request) {
-        Serial.println("\n🔧 [JOB-STEP] Optimize requested via API");
-        
-        // Run optimization function
-        optimizePeriods();
-        
-        // Update device timer
-        updateDeviceTimer();
-        
-        // Return result
-        if (!optimizedPeriods.empty()) {
-            Serial.printf("✅ Optimized %d periods and updated device\n", static_cast<int>(optimizedPeriods.size()));
-            
-            char msg[128];
-            snprintf(msg, sizeof(msg), "{\"success\":true,\"periods\":%d}", static_cast<int>(optimizedPeriods.size()));
-            request->send(200, "application/json", msg);
-        } else {
-            Serial.println("❌ Optimization failed");
-            request->send(500, "application/json", "{\"success\":false,\"message\":\"Optimization failed\"}");
-        }
-    });
-    
-    // Step 4: Upload to cloud only (prices + schedules)
-    server.on("/api/job/upload", HTTP_POST, [](AsyncWebServerRequest *request) {
-        Serial.println("\n☁️ [JOB-STEP] Cloud upload requested via API");
-        
-        // Get raw prices and push to Cloudflare
-        auto rawPrices = priceAPI.getAllRawPrices();
-        pushPricesToCloudflare(rawPrices);
-        
-        // Push schedules to Cloudflare
-        pushSchedulesToCloudflare(optimizedPeriods);
-        
-        Serial.println("✅ Data pushed to cloud");
-        
-        request->send(200, "application/json", "{\"success\":true,\"message\":\"Data pushed to cloud\"}");
-    });
-    
-    // API: Run job now (backward compatibility - full job)
+    // API: Run job now
     server.on("/api/run", HTTP_POST, [](AsyncWebServerRequest *request) {
         requestJobRun = true;
         request->send(200, "application/json", "{\"success\":true,\"message\":\"Job will start shortly\"}");
@@ -1620,11 +1452,11 @@ void setupWebServer() {
                 for (const auto& entry : allRawPrices[date]) {
                     JsonObject priceObj = prices.add<JsonObject>();
                     
-                    // Format timestamp as ISO string in EET with timezone offset
+                    // Format timestamp as ISO string with Z suffix
                     struct tm timeBuf;
-                    localtime_r(&entry.timestamp, &timeBuf);
+                    gmtime_r(&entry.timestamp, &timeBuf);
                     char isoTimestamp[30];
-                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S+02:00", &timeBuf);
+                    strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
                     
                     priceObj["timestamp"] = isoTimestamp;
                     priceObj["price"] = entry.price;
@@ -3913,9 +3745,9 @@ void pushPricesToCloudflare(const std::map<String, std::vector<PriceEntry>>& all
             
             for (const auto& entry : prices) {
                 struct tm timeBuf;
-                localtime_r(&entry.timestamp, &timeBuf);
+                gmtime_r(&entry.timestamp, &timeBuf);
                 char isoTimestamp[30];
-                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S+02:00", &timeBuf);
+                strftime(isoTimestamp, sizeof(isoTimestamp), "%Y-%m-%dT%H:%M:%S.000Z", &timeBuf);
 
                 JsonObject priceObj = pricesArray.add<JsonObject>();
                 priceObj["timestamp"] = isoTimestamp;
@@ -3974,12 +3806,12 @@ void pushSchedulesToCloudflare(const std::vector<Period>& periods) {
 
     for (const auto& period : periods) {
         struct tm startTimeBuf, endTimeBuf;
-        localtime_r(&period.start, &startTimeBuf);
-        localtime_r(&period.end, &endTimeBuf);
+        gmtime_r(&period.start, &startTimeBuf);
+        gmtime_r(&period.end, &endTimeBuf);
         
         char startISO[30], endISO[30];
-        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S+02:00", &startTimeBuf);
-        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S+02:00", &endTimeBuf);
+        strftime(startISO, sizeof(startISO), "%Y-%m-%dT%H:%M:%S.000Z", &startTimeBuf);
+        strftime(endISO, sizeof(endISO), "%Y-%m-%dT%H:%M:%S.000Z", &endTimeBuf);
 
         JsonObject scheduleObj = schedulesArray.add<JsonObject>();
         scheduleObj["start"] = startISO;

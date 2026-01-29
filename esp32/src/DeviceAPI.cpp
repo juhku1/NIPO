@@ -402,7 +402,6 @@ std::map<String, uint8_t> DeviceAPI::periodsToTimerParams(const std::vector<Opti
             
             if (i < dayPeriods.size()) {
                 // Convert timestamps to slots
-                // Timestamps are in EET (from mktime), use localtime_r to interpret correctly
                 struct tm startTime, endTime;
                 localtime_r(&dayPeriods[i].start, &startTime);
                 localtime_r(&dayPeriods[i].end, &endTime);
