@@ -72,8 +72,7 @@ export default {
     // GET /api/telemetry - Frontend hakee dataa
     if (url.pathname === '/api/telemetry' && request.method === 'GET') {
       try {
-        const requestedLimit = parseInt(url.searchParams.get('limit') || '200');
-        const limit = Math.min(requestedLimit, 5000); // Maksimi 5000 riviä
+        const limit = parseInt(url.searchParams.get('limit') || '200');
         const result = await env.DB.prepare(`
           SELECT * FROM telemetry 
           ORDER BY id DESC 
@@ -82,7 +81,7 @@ export default {
 
         return new Response(JSON.stringify({
           entries: result.results,
-          meta: { total: result.results.length, returned: result.results.length, requested: requestedLimit, limited: limit }
+          meta: { total: result.results.length, returned: result.results.length }
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });

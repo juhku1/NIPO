@@ -1,4 +1,36 @@
 export default {
+  // Cron: Lasketaan raportit joka 3. tunti
+  async scheduled(event, env) {
+    console.log('Cron: Päivitetään raportteja...');
+    try {
+      const periods = ['year']; // Vain oletusperiodit, muut on-demand
+      const reports = ['raportti', 'cooldown-raportti', 'sulatus-raportti', 'warmup-raportti'];
+      
+      // Lämmitä välimuisti: Pyydä jokainen raportti jokaisella periodilla
+      for (const report of reports) {
+        for (const period of periods) {
+          try {
+            // Tee fetch-pyyntö omaan workeriin
+            const url = `https://nipo-reports.juhku1.workers.dev/${report}?period=${period}`;
+            const response = await fetch(url);
+            
+            if (response.ok) {
+              console.log(`✓ ${report}/${period} cached`);
+            } else {
+              console.error(`✗ ${report}/${period} failed: ${response.status}`);
+            }
+          } catch (err) {
+            console.error(`✗ ${report}/${period} error:`, err.message);
+          }
+        }
+      }
+      
+      console.log('Cron: Raportit päivitetty');
+    } catch (error) {
+      console.error('Cron error:', error);
+    }
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -8,7 +40,7 @@ export default {
         SELECT id, date, start, end, duration_hours, avg_price
         FROM schedules
         ORDER BY start DESC
-        LIMIT 500
+        LIMIT 2000
       `).all();
       if (!schedules.results || schedules.results.length === 0) return [];
       const cooldownEvents = [];
@@ -64,7 +96,7 @@ export default {
           avg_price: schedule.avg_price,
           duration_hours: schedule.duration_hours
         });
-        if (cooldownEvents.length >= limit) break;
+        // Ei rajoiteta tässä - rajoitus tapahtuu raportissa aikavälin mukaan
       }
       return cooldownEvents;
     }
@@ -198,7 +230,7 @@ export default {
             net_heating_power: net_heating_power ? parseFloat(net_heating_power.toFixed(2)) : null
           });
           
-          if (warmupEvents.length >= limit) break;
+          // Ei rajoiteta tässä - rajoitus tapahtuu raportissa aikavälin mukaan
           
           // Hyppää yli tämä warmup-jakso ettemme laske samaa kahteen kertaan
           i += Math.floor(30 * 60 / timeWindow);
@@ -225,8 +257,18 @@ export default {
 
     if (url.pathname === '/raportti' && request.method === 'GET') {
       try {
-        // Aikavälin valinta
         const period = url.searchParams.get('period') || 'year';
+        
+        // Tarkista KV-välimuisti ensin
+        const cacheKey = `report_optimointi_${period}`;
+        const cached = await env.KV.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+        
+        // Aikavälin valinta
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -395,7 +437,7 @@ export default {
       padding: 10px;
     }
     .container {
-      max-width: 1200px;
+      max-width: 1400px;
       margin: 0 auto;
     }
     h1 { 
@@ -834,6 +876,9 @@ export default {
 </body>
 </html>`;
         
+        // Tallenna KV:hen seuraavaa kertaa varten
+        await env.KV.put(cacheKey, html, { expirationTtl: 3 * 60 * 60 }); // 3h vanhenemisaika
+        
         return new Response(html, {
           headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
@@ -848,8 +893,18 @@ export default {
     // GET /cooldown-raportti
     if (url.pathname === '/cooldown-raportti' && request.method === 'GET') {
       try {
-        // Aikavälin valinta
         const period = url.searchParams.get('period') || 'year';
+        
+        // Tarkista KV-välimuisti ensin
+        const cacheKey = `report_cooldown_${period}`;
+        const cached = await env.KV.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+        
+        // Aikavälin valinta
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -869,7 +924,7 @@ export default {
         };
         const startTime = Math.floor(Date.now() / 1000) - (days * 24 * 60 * 60);
         
-        const limit = parseInt(url.searchParams.get('limit') || '50');
+        const limit = parseInt(url.searchParams.get('limit') || '500');
         const data = await getCooldownData(limit);
         
         // Suodata vain valitun aikavälin jaksot
@@ -1018,7 +1073,7 @@ export default {
             min-height: 100vh;
             padding: 10px;
         }
-        .container { max-width: 1200px; margin: 0 auto; }
+        .container { max-width: 1400px; margin: 0 auto; }
         h1 { 
             font-size: 2em;
             font-weight: 700;
@@ -1731,6 +1786,10 @@ export default {
     </div>
 </body>
 </html>`;
+        
+        // Tallenna KV:hen seuraavaa kertaa varten
+        await env.KV.put(cacheKey, html, { expirationTtl: 3 * 60 * 60 }); // 3h vanhenemisaika
+        
         return new Response(html, {
           headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
@@ -1745,8 +1804,18 @@ export default {
     // GET /sulatus-raportti
     if (url.pathname === '/sulatus-raportti' && request.method === 'GET') {
       try {
-        // Aikavälin valinta
         const period = url.searchParams.get('period') || 'year';
+        
+        // Tarkista KV-välimuisti ensin
+        const cacheKey = `report_sulatus_${period}`;
+        const cached = await env.KV.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+        
+        // Aikavälin valinta
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -2657,6 +2726,9 @@ export default {
 </body>
 </html>`;
 
+        // Tallenna KV:hen seuraavaa kertaa varten
+        await env.KV.put(cacheKey, html, { expirationTtl: 3 * 60 * 60 }); // 3h vanhenemisaika
+
         return new Response(html, {
           headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
@@ -2672,8 +2744,18 @@ export default {
     // GET /warmup-raportti
     if (url.pathname === '/warmup-raportti' && request.method === 'GET') {
       try {
-        // Aikavälin valinta
         const period = url.searchParams.get('period') || 'year';
+        
+        // Tarkista KV-välimuisti ensin
+        const cacheKey = `report_warmup_${period}`;
+        const cached = await env.KV.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+        
+        // Aikavälin valinta
         const periodMap = {
           '24h': 1,
           '3d': 3,
@@ -3107,11 +3189,6 @@ export default {
             <canvas id="rateChart"></canvas>
         </div>
 
-        <h2>PWR vs. Nettoteho (P<sub>lämmitys</sub> = lämmitysnopeus + häviöt)</h2>
-        <div class="chart-container">
-            <canvas id="pwrNetPowerChart"></canvas>
-        </div>
-
         <h2>PWR vs. Lämmitysnopeus (mitattu)</h2>
         <div class="chart-container">
             <canvas id="pwrRateChart"></canvas>
@@ -3123,10 +3200,6 @@ export default {
             <div id="heatmapContainer" style="overflow-x: auto;"></div>
         </div>
 
-        <h2>Lämmityskäyrät PWR-tasoittain</h2>
-        <div class="chart-container">
-            <canvas id="pwrCurvesChart"></canvas>
-        </div>
         ` : '<div class="no-data">Ei riittävästi dataa graafeja varten</div>'}
 
         <div style="display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0;">
@@ -3273,15 +3346,72 @@ export default {
             }
           },
           tooltip: {
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            titleColor: '#00d9ff',
+            bodyColor: '#ffffff',
+            borderColor: '#00d9ff',
+            borderWidth: 1,
+            padding: 12,
             callbacks: {
               title: function(context) {
+                const datasetIndex = context[0].datasetIndex;
+                if (datasetIndex >= 0 && datasetIndex < periodsWithTelemetry.length) {
+                  const period = periodsWithTelemetry[datasetIndex];
+                  const startDate = new Date(period.heating_start);
+                  return startDate.toLocaleDateString('fi-FI', { 
+                    day: 'numeric', 
+                    month: 'numeric', 
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  });
+                }
                 return context[0].dataset.label;
               },
+              beforeBody: function(context) {
+                const datasetIndex = context[0].datasetIndex;
+                if (datasetIndex >= 0 && datasetIndex < periodsWithTelemetry.length) {
+                  const period = periodsWithTelemetry[datasetIndex];
+                  return [
+                    '━━━━━━━━━━━━━━━━━━',
+                    '📅 Lämmitysjakso',
+                    '━━━━━━━━━━━━━━━━━━'
+                  ];
+                }
+                return [];
+              },
               label: function(context) {
-                return [
-                  'Aika: ' + context.parsed.x.toFixed(0) + ' min',
-                  'Lämpötila: ' + context.parsed.y.toFixed(1) + ' °C'
-                ];
+                return 'Lämpötila: ' + context.parsed.y.toFixed(1) + ' °C';
+              },
+              afterLabel: function(context) {
+                const datasetIndex = context[0].datasetIndex;
+                if (datasetIndex >= 0 && datasetIndex < periodsWithTelemetry.length) {
+                  const period = periodsWithTelemetry[datasetIndex];
+                  const lines = [
+                    '',
+                    '⏱️ Kesto: ' + period.warmup_duration_h.toFixed(2) + ' h',
+                    '🌡️ T-nousu: ' + period.temp_rise.toFixed(1) + ' °C',
+                    '📈 Nopeus: ' + (period.warmup_rate_c_per_h ? period.warmup_rate_c_per_h.toFixed(1) + ' °C/h' : 'N/A'),
+                    ''
+                  ];
+                  
+                  if (period.avg_power) {
+                    lines.push('⚡ Keskim. PWR: ' + period.avg_power.toFixed(0) + ' %');
+                  }
+                  if (period.outdoor_temp !== null && period.outdoor_temp !== undefined) {
+                    lines.push('❄️ Ulkolämpö: ' + period.outdoor_temp.toFixed(1) + ' °C');
+                  }
+                  
+                  const tempDiff = ((period.storage_temp_start + period.storage_temp_end) / 2) - period.outdoor_temp;
+                  lines.push('🔥 ΔT (vara-ulko): ' + tempDiff.toFixed(1) + ' °C');
+                  
+                  if (period.setpoint_rise) {
+                    lines.push('📊 Setpoint-nousu: ' + period.setpoint_rise.toFixed(1) + ' °C');
+                  }
+                  
+                  return lines;
+                }
+                return [];
               }
             }
           }
@@ -3401,137 +3531,6 @@ export default {
             title: {
               display: true,
               text: 'Lämmitysnopeus (°C/h)',
-              color: '#f97316'
-            },
-            ticks: { color: '#a0aec0' },
-            grid: { color: 'rgba(255, 255, 255, 0.1)' }
-          }
-        }
-      }
-    });
-    ` : ''}
-    
-    // PWR vs Nettoteho scatter plot
-    ${periodsWithTelemetry.length > 0 ? `
-    // Käytetään backendissä laskettua nettotehoa (PWR on prosentteja 0-100%)
-    const pwrNetData = allWarmupData.filter(d => 
-      d.avg_power && d.avg_power > 10 &&
-      d.net_heating_power !== null && d.net_heating_power !== undefined
-    );
-    
-    const pwrScatterData = pwrNetData.map(d => ({
-      x: d.avg_power,
-      y: d.net_heating_power,
-      outdoor: d.outdoor_temp
-    }));
-    
-    // Värikoodaus ulkolämpötilan mukaan
-    const getColorForTemp = (temp) => {
-      // -25°C (sininen) → -5°C (punainen)
-      const normalized = (temp - (-25)) / 20; // 0..1
-      const hue = 240 - (normalized * 120); // 240 (sininen) → 120 (vihreä) → 0 (punainen)
-      return \`hsla(\${hue}, 80%, 60%, 0.7)\`;
-    };
-    
-    const pwrScatterWithColors = pwrScatterData.map(d => ({
-      ...d,
-      backgroundColor: getColorForTemp(d.outdoor),
-      borderColor: getColorForTemp(d.outdoor)
-    }));
-    
-    // Laske lineaarinen regressio PWR → Nettoteho
-    let pwrRegression = null;
-    let pwrTrendlineData = [];
-    if (pwrScatterData.length >= 3) {
-      const n = pwrScatterData.length;
-      const sumX = pwrScatterData.reduce((sum, p) => sum + p.x, 0);
-      const sumY = pwrScatterData.reduce((sum, p) => sum + p.y, 0);
-      const sumXY = pwrScatterData.reduce((sum, p) => sum + p.x * p.y, 0);
-      const sumX2 = pwrScatterData.reduce((sum, p) => sum + p.x * p.x, 0);
-      const sumY2 = pwrScatterData.reduce((sum, p) => sum + p.y * p.y, 0);
-      
-      const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-      const intercept = (sumY - slope * sumX) / n;
-      
-      const numerator = n * sumXY - sumX * sumY;
-      const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
-      const r = denominator !== 0 ? numerator / denominator : 0;
-      
-      if (isFinite(slope) && isFinite(intercept)) {
-        pwrRegression = { slope: slope, intercept: intercept, r2: r * r };
-        const minX = Math.min(...pwrScatterData.map(d => d.x));
-        const maxX = Math.max(...pwrScatterData.map(d => d.x));
-        pwrTrendlineData = [
-          {x: minX, y: slope * minX + intercept},
-          {x: maxX, y: slope * maxX + intercept}
-        ];
-      }
-    }
-    
-    const pwrDatasets = [
-      {
-        label: 'Lämmitysjaksot',
-        data: pwrScatterWithColors,
-        backgroundColor: pwrScatterWithColors.map(d => d.backgroundColor),
-        borderColor: pwrScatterWithColors.map(d => d.borderColor),
-        borderWidth: 2,
-        pointRadius: 7,
-        pointHoverRadius: 9
-      }
-    ];
-    
-    if (pwrRegression) {
-      pwrDatasets.push({
-        label: 'Trendi (R² = ' + (pwrRegression.r2 * 100).toFixed(1) + '%)',
-        data: pwrTrendlineData,
-        type: 'line',
-        borderColor: '#00d9ff',
-        borderWidth: 3,
-        borderDash: [10, 5],
-        pointRadius: 0,
-        fill: false
-      });
-    }
-    
-    new Chart(document.getElementById('pwrNetPowerChart'), {
-      type: 'scatter',
-      data: {
-        datasets: pwrDatasets
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            labels: { color: '#ffffff' }
-          },
-          tooltip: {
-            callbacks: {
-              label: function(context) {
-                const point = pwrScatterData[context.dataIndex];
-                return [
-                  'PWR: ' + context.parsed.x.toFixed(1) + ' %',
-                  'Nettoteho: ' + context.parsed.y.toFixed(2) + ' °C/h',
-                  'Ulkolämpö: ' + (point ? point.outdoor.toFixed(1) : '?') + ' °C'
-                ];
-              }
-            }
-          }
-        },
-        scales: {
-          x: {
-            title: {
-              display: true,
-              text: 'Keskimääräinen PWR (%)',
-              color: '#f97316'
-            },
-            ticks: { color: '#a0aec0' },
-            grid: { color: 'rgba(255, 255, 255, 0.1)' }
-          },
-          y: {
-            title: {
-              display: true,
-              text: 'Nettoteho P_lämmitys (°C/h)',
               color: '#f97316'
             },
             ticks: { color: '#a0aec0' },
@@ -3751,129 +3750,13 @@ export default {
     
     document.getElementById('heatmapContainer').innerHTML = heatmapHTML;
     ` : ''}
-    
-    // Lämmityskäyrät PWR-tasoittain (keskiarvot)
-    ${periodsWithTelemetry.length > 0 ? `
-    const pwrCurveBins = [
-      {label: '0-20%', min: 0, max: 20, color: '#3b82f6'},
-      {label: '20-40%', min: 20, max: 40, color: '#22c55e'},
-      {label: '40-60%', min: 40, max: 60, color: '#eab308'},
-      {label: '60-80%', min: 60, max: 80, color: '#f97316'},
-      {label: '80-100%', min: 80, max: 100, color: '#ef4444'}
-    ];
-    
-    // Ryhmittele jaksot PWR-bineittäin
-    const pwrGroups = {};
-    pwrCurveBins.forEach(bin => {
-      pwrGroups[bin.label] = allWarmupData.filter(d => 
-        d.avg_power && d.avg_power >= bin.min && d.avg_power < bin.max
-      );
-    });
-    
-    // Laske keskiarvokäyrät
-    const pwrCurveDatasets = [];
-    pwrCurveBins.forEach(bin => {
-      const periods = pwrGroups[bin.label];
-      if (periods.length === 0) return;
-      
-      // Etsi maksimi kesto (minuuteissa) normalisointia varten
-      const maxMinutes = Math.max(...warmupData.map(p => 
-        p.telemetry && p.telemetry.length > 0 ? p.telemetry[p.telemetry.length - 1].minutes : 0
-      ));
-      
-      // Luo aikasarja 0...maxMinutes minuutin välein
-      const timePoints = [];
-      for (let t = 0; t <= maxMinutes; t += 5) {
-        timePoints.push(t);
-      }
-      
-      // Laske keskiarvo kullekin aikapisteelle
-      const avgCurve = timePoints.map(t => {
-        const temps = [];
-        periods.forEach(period => {
-          if (!period.telemetry) return;
-          
-          // Etsi lähin mittaus tälle aikapisteelle
-          const closest = period.telemetry.reduce((prev, curr) => {
-            return Math.abs(curr.minutes - t) < Math.abs(prev.minutes - t) ? curr : prev;
-          });
-          
-          if (closest && Math.abs(closest.minutes - t) <= 5) {
-            temps.push(closest.temp);
-          }
-        });
-        
-        if (temps.length === 0) return null;
-        const avgTemp = temps.reduce((sum, temp) => sum + temp, 0) / temps.length;
-        return {x: t, y: avgTemp};
-      }).filter(p => p !== null);
-      
-      // Laske keskimääräinen lämmitysnopeus
-      const avgRate = periods.reduce((sum, p) => sum + (p.warmup_rate_c_per_h || 0), 0) / periods.length;
-      
-      pwrCurveDatasets.push({
-        label: \`\${bin.label} (\${periods.length} jak., \${avgRate.toFixed(1)}°C/h)\`,
-        data: avgCurve,
-        borderColor: bin.color,
-        backgroundColor: bin.color + '33',
-        borderWidth: 3,
-        pointRadius: 0,
-        tension: 0.4,
-        fill: false
-      });
-    });
-    
-    new Chart(document.getElementById('pwrCurvesChart'), {
-      type: 'line',
-      data: {
-        datasets: pwrCurveDatasets
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            labels: { color: '#ffffff' }
-          },
-          tooltip: {
-            callbacks: {
-              label: function(context) {
-                return [
-                  context.dataset.label,
-                  'Aika: ' + context.parsed.x.toFixed(0) + ' min',
-                  'Lämpötila: ' + context.parsed.y.toFixed(1) + ' °C'
-                ];
-              }
-            }
-          }
-        },
-        scales: {
-          x: {
-            type: 'linear',
-            title: {
-              display: true,
-              text: 'Aika lämmityksen alusta (min)',
-              color: '#f97316'
-            },
-            ticks: { color: '#a0aec0' },
-            grid: { color: 'rgba(255, 255, 255, 0.1)' }
-          },
-          y: {
-            title: {
-              display: true,
-              text: 'Varaajan lämpötila (°C)',
-              color: '#f97316'
-            },
-            ticks: { color: '#a0aec0' },
-            grid: { color: 'rgba(255, 255, 255, 0.1)' }
-          }
-        }
-      }
-    });
-    ` : ''}
     </script>
 </body>
 </html>`;
+        
+        // Tallenna KV:hen seuraavaa kertaa varten
+        await env.KV.put(cacheKey, html, { expirationTtl: 3 * 60 * 60 }); // 3h vanhenemisaika
+        
         return new Response(html, {
           headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
         });
