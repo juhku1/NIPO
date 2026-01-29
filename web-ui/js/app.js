@@ -1609,22 +1609,22 @@ async function saveSettingsOnly() {
         
         // Save settings without triggering job
         const responses = await Promise.all([
-            fetch(`${API_BASE}/settings/network`, {
+            fetch(`${API_BASE}/network`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(networkData)
             }),
-            fetch(`${API_BASE}/settings/optimization`, {
+            fetch(`${API_BASE}/optimization`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(optimizationData)
             }),
-            fetch(`${API_BASE}/settings/led`, {
+            fetch(`${API_BASE}/led`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(ledData)
             }),
-            fetch(`${API_BASE}/settings/cloudflare`, {
+            fetch(`${API_BASE}/cloudflare`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(cloudflareData)
