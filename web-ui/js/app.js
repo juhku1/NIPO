@@ -1188,6 +1188,9 @@ function renderHistoryChart(entries, hours = 24) {
     // Create custom legend
     createCustomLegend(filteredDatasets);
     
+    // Create extra legend for prices, st1, and schedules
+    createExtraLegend();
+    
     } catch (error) {
         console.error('[HISTORY-RENDER] Chart creation error:', error);
     }
@@ -1200,7 +1203,13 @@ function createCustomLegend(datasets) {
     
     legendContainer.innerHTML = '';
     
+    // Skip "Hinta / Max" and "st1-tila" - they're in extra-legend
+    const skipLabels = ['Hinta / Max', 'st1-tila'];
+    
     datasets.forEach((dataset, index) => {
+        // Skip if this dataset is in extra legend
+        if (skipLabels.includes(dataset.label)) return;
+        
         const legendItem = document.createElement('div');
         legendItem.className = 'legend-item';
         legendItem.classList.add(dataset.hidden ? 'inactive' : 'active');
@@ -1314,43 +1323,93 @@ async function initDashboard() {
         fetchTelemetryHistory(currentTimeRange);
     });
     
-    document.getElementById('show-prices')?.addEventListener('change', () => {
-        if (historyChart) {
-            const dataset = historyChart.data.datasets.find(d => d.label === 'Hinta / Max');
-            if (dataset) {
-                dataset.hidden = !document.getElementById('show-prices').checked;
-                historyChart.update();
-            }
-        }
-    });
-    
-    document.getElementById('show-st1')?.addEventListener('change', () => {
-        if (historyChart) {
-            const dataset = historyChart.data.datasets.find(d => d.label === 'st1-tila');
-            if (dataset) {
-                dataset.hidden = !document.getElementById('show-st1').checked;
-                historyChart.update();
-            }
-        }
-    });
-    
-    document.getElementById('show-schedules')?.addEventListener('change', () => {
-        if (historyChart) {
-            const showSchedules = document.getElementById('show-schedules').checked;
-            // Toggle all schedule annotations
-            if (historyChart.options.plugins.annotation) {
-                Object.keys(historyChart.options.plugins.annotation.annotations || {}).forEach(key => {
-                    if (key.startsWith('schedule')) {
-                        historyChart.options.plugins.annotation.annotations[key].display = showSchedules;
-                    }
-                });
-                historyChart.update();
-            }
-        }
-    });
-    
     // Landscape controls toggle
     initLandscapeToggle();
+}
+
+// Create extra legend for prices, st1, and schedules
+function createExtraLegend() {
+    const container = document.getElementById('extra-legend');
+    if (!container || !historyChart) return;
+    
+    container.innerHTML = '';
+    
+    // Hinta / Max
+    const priceDataset = historyChart.data.datasets.find(d => d.label === 'Hinta / Max');
+    if (priceDataset) {
+        const item = document.createElement('div');
+        item.className = 'legend-item';
+        item.classList.add(priceDataset.hidden ? 'inactive' : 'active');
+        item.style.backgroundColor = priceDataset.borderColor;
+        
+        const label = document.createElement('span');
+        label.className = 'legend-label';
+        label.textContent = priceDataset.label;
+        item.appendChild(label);
+        
+        item.addEventListener('click', () => {
+            const idx = historyChart.data.datasets.indexOf(priceDataset);
+            const meta = historyChart.getDatasetMeta(idx);
+            meta.hidden = !meta.hidden;
+            historyChart.update();
+            item.classList.toggle('active', !meta.hidden);
+            item.classList.toggle('inactive', meta.hidden);
+        });
+        
+        container.appendChild(item);
+    }
+    
+    // st1-tila
+    const st1Dataset = historyChart.data.datasets.find(d => d.label === 'st1-tila');
+    if (st1Dataset) {
+        const item = document.createElement('div');
+        item.className = 'legend-item';
+        item.classList.add(st1Dataset.hidden ? 'inactive' : 'active');
+        item.style.backgroundColor = st1Dataset.borderColor;
+        
+        const label = document.createElement('span');
+        label.className = 'legend-label';
+        label.textContent = st1Dataset.label;
+        item.appendChild(label);
+        
+        item.addEventListener('click', () => {
+            const idx = historyChart.data.datasets.indexOf(st1Dataset);
+            const meta = historyChart.getDatasetMeta(idx);
+            meta.hidden = !meta.hidden;
+            historyChart.update();
+            item.classList.toggle('active', !meta.hidden);
+            item.classList.toggle('inactive', meta.hidden);
+        });
+        
+        container.appendChild(item);
+    }
+    
+    // Optimoinnit (schedules annotations)
+    let schedulesVisible = true;
+    const schedItem = document.createElement('div');
+    schedItem.className = 'legend-item active';
+    schedItem.style.backgroundColor = 'rgba(248, 113, 113, 0.8)';
+    
+    const schedLabel = document.createElement('span');
+    schedLabel.className = 'legend-label';
+    schedLabel.textContent = 'Optimoinnit';
+    schedItem.appendChild(schedLabel);
+    
+    schedItem.addEventListener('click', () => {
+        schedulesVisible = !schedulesVisible;
+        if (historyChart.options.plugins.annotation) {
+            Object.keys(historyChart.options.plugins.annotation.annotations || {}).forEach(key => {
+                if (key.startsWith('schedule')) {
+                    historyChart.options.plugins.annotation.annotations[key].display = schedulesVisible;
+                }
+            });
+            historyChart.update();
+        }
+        schedItem.classList.toggle('active', schedulesVisible);
+        schedItem.classList.toggle('inactive', !schedulesVisible);
+    });
+    
+    container.appendChild(schedItem);
 }
 
 // Landscape mode toggle for controls
