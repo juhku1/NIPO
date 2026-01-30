@@ -1308,10 +1308,45 @@ async function initDashboard() {
         updateConnectionStatus();
     }, 5000);
     
-    // Re-render chart when checkbox changes
+    // Re-render chart when checkboxes change
     document.getElementById('hide-zeros')?.addEventListener('change', () => {
         savePreferences();
         fetchTelemetryHistory(currentTimeRange);
+    });
+    
+    document.getElementById('show-prices')?.addEventListener('change', () => {
+        if (historyChart) {
+            const dataset = historyChart.data.datasets.find(d => d.label === 'Hinta / Max');
+            if (dataset) {
+                dataset.hidden = !document.getElementById('show-prices').checked;
+                historyChart.update();
+            }
+        }
+    });
+    
+    document.getElementById('show-st1')?.addEventListener('change', () => {
+        if (historyChart) {
+            const dataset = historyChart.data.datasets.find(d => d.label === 'st1-tila');
+            if (dataset) {
+                dataset.hidden = !document.getElementById('show-st1').checked;
+                historyChart.update();
+            }
+        }
+    });
+    
+    document.getElementById('show-schedules')?.addEventListener('change', () => {
+        if (historyChart) {
+            const showSchedules = document.getElementById('show-schedules').checked;
+            // Toggle all schedule annotations
+            if (historyChart.options.plugins.annotation) {
+                Object.keys(historyChart.options.plugins.annotation.annotations || {}).forEach(key => {
+                    if (key.startsWith('schedule')) {
+                        historyChart.options.plugins.annotation.annotations[key].display = showSchedules;
+                    }
+                });
+                historyChart.update();
+            }
+        }
     });
     
     // Landscape controls toggle
