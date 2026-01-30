@@ -1012,6 +1012,20 @@ function renderHistoryChart(entries, hours = 24) {
             spanGaps: true,
             yAxisID: 'y1',
             borderDash: [5, 5]
+        },
+        // st1-tila (kompressorin tila): 0=jäähdytys, 1=lämmitys, 4=sulatus
+        {
+            label: 'st1-tila',
+            data: entries.map(e => getField(e, 'st1')),
+            borderColor: '#a78bfa',
+            backgroundColor: 'rgba(167, 139, 250, 0.1)',
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 6,
+            fill: false,
+            stepped: true,
+            spanGaps: true,
+            yAxisID: 'y2'
         }
     ];
     
@@ -1138,6 +1152,32 @@ function renderHistoryChart(entries, hours = 24) {
                     },
                     ticks: {
                         color: '#fff'
+                    }
+                },
+                // Y2-akseli st1-tilalle (0=jäähdytys, 1=lämmitys, 4=sulatus)
+                y2: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    min: -0.5,
+                    max: 4.5,
+                    title: {
+                        display: true,
+                        text: 'st1',
+                        color: '#a78bfa'
+                    },
+                    grid: {
+                        drawOnChartArea: false
+                    },
+                    ticks: {
+                        color: '#a78bfa',
+                        stepSize: 1,
+                        callback: function(value) {
+                            if (value === 0) return '0';
+                            if (value === 1) return '1';
+                            if (value === 4) return '4';
+                            return '';
+                        }
                     }
                 }
             }
@@ -1836,5 +1876,46 @@ function loadReportsTab() {
         }
     });
 }
+
+// Report modal helpers used by tab 4 buttons
+function openReport(url, title) {
+    console.log('[REPORTS] Opening report:', title, url);
+    const modal = document.getElementById('report-modal');
+    const iframe = document.getElementById('report-modal-iframe');
+    const titleEl = document.getElementById('report-modal-title');
+
+    if (!modal || !iframe || !titleEl) {
+        console.warn('[REPORTS] Modal elements missing');
+        return;
+    }
+
+    titleEl.textContent = title;
+    iframe.src = url;
+    modal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
+
+function closeReport() {
+    console.log('[REPORTS] Closing report');
+    const modal = document.getElementById('report-modal');
+    const iframe = document.getElementById('report-modal-iframe');
+
+    if (!modal || !iframe) {
+        return;
+    }
+
+    modal.classList.remove('active');
+    iframe.src = '';
+    document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+        const modal = document.getElementById('report-modal');
+        if (modal && modal.classList.contains('active')) {
+            closeReport();
+        }
+    }
+});
 
 

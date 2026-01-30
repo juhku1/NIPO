@@ -4,7 +4,7 @@ export default {
     console.log('Cron: Päivitetään raportteja...');
     try {
       const periods = ['year']; // Vain oletusperiodit, muut on-demand
-      const reports = ['raportti', 'cooldown-raportti', 'sulatus-raportti', 'warmup-raportti'];
+      const reports = ['raportti', 'cooldown-raportti', 'sulatus-raportti', 'warmup-raportti', 'lammitys-raportti'];
       
       // Lämmitä välimuisti: Pyydä jokainen raportti jokaisella periodilla
       for (const report of reports) {
@@ -45,8 +45,10 @@ export default {
       if (!schedules.results || schedules.results.length === 0) return [];
       const cooldownEvents = [];
       for (const schedule of schedules.results) {
-        const startTime = new Date(schedule.start).getTime() / 1000;
-        const endTime = new Date(schedule.end).getTime() / 1000;
+        const startTime = Math.floor(parseFloat(schedule.start));
+        const endTime = Math.floor(parseFloat(schedule.end));
+        const periodStartIso = new Date(startTime * 1000).toISOString();
+        const periodEndIso = new Date(endTime * 1000).toISOString();
         const telemetry = await env.DB.prepare(`
           SELECT timestamp, pwr, tep8, tep2
           FROM telemetry
@@ -83,8 +85,8 @@ export default {
         
         cooldownEvents.push({
           schedule_id: schedule.id,
-          period_start: schedule.start,
-          period_end: schedule.end,
+          period_start: periodStartIso,
+          period_end: periodEndIso,
           pwr_down_time: new Date(pwrDown.timestamp * 1000).toISOString(),
           first_heating: new Date(pwrUp.timestamp * 1000).toISOString(),
           cooldown_duration_h: parseFloat(cooldownHours.toFixed(2)),
@@ -243,6 +245,161 @@ export default {
 
     // --- RAPORTTIENDPOINTIT ---
 
+    // GET /clear-cache - Tyhjennä kaikki raporttien välimuistit
+    if (url.pathname === '/clear-cache' && request.method === 'GET') {
+      try {
+        const reports = ['optimointi', 'cooldown', 'warmup', 'lammitys', 'sulatus'];
+        const periods = ['24h', '3d', 'week', 'month', 'year', 'max'];
+        let deleted = 0;
+        
+        for (const report of reports) {
+          for (const period of periods) {
+            const cacheKey = `report_${report}_${period}`;
+            await env.KV.delete(cacheKey);
+            deleted++;
+          }
+        }
+        
+        const html = `<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Välimuisti tyhjennetty</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0;
+    }
+    .popup {
+      background: rgba(255, 255, 255, 0.1);
+      border: 2px solid rgba(34, 197, 94, 0.5);
+      border-radius: 15px;
+      padding: 40px;
+      text-align: center;
+      max-width: 500px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+      animation: slideIn 0.3s ease-out;
+    }
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .success-icon {
+      font-size: 4em;
+      margin-bottom: 20px;
+      animation: bounce 0.6s ease-out;
+    }
+    @keyframes bounce {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+    h1 {
+      color: #22c55e;
+      margin: 0 0 15px 0;
+      font-size: 1.8em;
+    }
+    p {
+      color: #a0aec0;
+      margin: 10px 0;
+      line-height: 1.6;
+    }
+    .count {
+      color: #00d9ff;
+      font-weight: 700;
+      font-size: 1.2em;
+    }
+    .redirect-info {
+      margin-top: 25px;
+      padding-top: 25px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      color: #667eea;
+      font-size: 0.9em;
+    }
+  </style>
+</head>
+<body>
+  <div class="popup">
+    <div class="success-icon">✅</div>
+    <h1>Välimuisti tyhjennetty!</h1>
+    <p>Poistettu <span class="count">${deleted}</span> välimuistiavainta.</p>
+    <p style="font-size: 0.9em; margin-top: 20px;">Kaikki raportit ladataan uudelleen seuraavalla kerralla.</p>
+    <div class="redirect-info">Palataan automaattisesti takaisin 2 sekunnin kuluttua...</div>
+  </div>
+  
+  <script>
+    setTimeout(() => {
+      window.history.back();
+    }, 2000);
+  </script>
+</body>
+</html>`;
+        
+        return new Response(html, {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+      } catch (error) {
+        const errorHtml = `<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Virhe</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0;
+    }
+    .popup {
+      background: rgba(255, 255, 255, 0.1);
+      border: 2px solid rgba(239, 68, 68, 0.5);
+      border-radius: 15px;
+      padding: 40px;
+      text-align: center;
+      max-width: 500px;
+    }
+    h1 { color: #ef4444; }
+    p { color: #a0aec0; }
+  </style>
+</head>
+<body>
+  <div class="popup">
+    <div style="font-size: 4em; margin-bottom: 20px;">❌</div>
+    <h1>Virhe</h1>
+    <p>${error.message}</p>
+    <div style="margin-top: 25px; color: #667eea;">Palataan takaisin 3 sekunnin kuluttua...</div>
+  </div>
+  <script>
+    setTimeout(() => window.history.back(), 3000);
+  </script>
+</body>
+</html>`;
+        
+        return new Response(errorHtml, {
+          status: 500,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+      }
+    }
+
     // GET /raportti - Optimointiraportti (teho vs. hinta analyysi)
     // CORS ja iframe-tuki
     const corsHeaders = {
@@ -293,7 +450,7 @@ export default {
         // Rajoita datamäärää estääksesi workerin kaatumisen
         const maxRows = 10000;
         const telemetryRes = await env.DB.prepare(`
-          SELECT timestamp, pwr, tep8 
+          SELECT timestamp, pwr, tep8, st1 
           FROM telemetry 
           WHERE timestamp >= ? AND pwr IS NOT NULL
           ORDER BY timestamp DESC
@@ -303,7 +460,7 @@ export default {
         const pricesRes = await env.DB.prepare(`
           SELECT timestamp, price 
           FROM prices 
-          WHERE timestamp >= datetime(?, 'unixepoch')
+          WHERE CAST(timestamp AS REAL) >= ?
           ORDER BY timestamp DESC
           LIMIT ?
         `).bind(startTime, maxRows).all();
@@ -311,12 +468,13 @@ export default {
         // Yhdistä telemetria ja hinnat
         const telemetry = new Map();
         for (const row of telemetryRes.results || []) {
-          telemetry.set(row.timestamp * 1000, { power: row.pwr, tep8: row.tep8 });
+          telemetry.set(row.timestamp * 1000, { power: row.pwr, tep8: row.tep8, st1: row.st1 });
         }
 
         const prices = new Map();
         for (const row of pricesRes.results || []) {
-          prices.set(new Date(row.timestamp).getTime(), row.price);
+          const priceTimestampSeconds = Math.floor(parseFloat(row.timestamp));
+          prices.set(priceTimestampSeconds * 1000, row.price);
         }
 
         // Yhdistä data aikajanalla
@@ -341,7 +499,8 @@ export default {
               timeMs,
               power: data.power, 
               price: closestPrice,
-              tep8: data.tep8
+              tep8: data.tep8,
+              st1: data.st1
             });
           }
         }
@@ -352,6 +511,9 @@ export default {
             headers: { 'Content-Type': 'text/plain' }
           });
         }
+
+        // Järjestä aikajärjestykseen (vanhimmasta uusimpaan) Chart.js:ää varten
+        merged.sort((a, b) => a.timeMs - b.timeMs);
 
         // Laske tilastot
         const totalPower = merged.reduce((sum, m) => sum + m.power, 0);
@@ -367,7 +529,16 @@ export default {
           denomPower += (m.power - meanPower) ** 2;
           denomPrice += (m.price - meanPrice) ** 2;
         }
-        const correlation = numerator / Math.sqrt(denomPower * denomPrice);
+        
+        let correlation;
+        if (denomPower === 0 || denomPrice === 0 || !isFinite(denomPower) || !isFinite(denomPrice)) {
+          correlation = 0; // Ei vaihtelua -> 0 korrelaatio
+        } else {
+          correlation = numerator / Math.sqrt(denomPower * denomPrice);
+          if (!isFinite(correlation)) {
+            correlation = 0;
+          }
+        }
 
         // Säästölaskuri
         const actualCost = merged.reduce((sum, m) => sum + (m.power * m.price / 100), 0);
@@ -396,6 +567,30 @@ export default {
         const avgTep8 = tempsWithTep8.length > 0 
           ? (tempsWithTep8.reduce((s, m) => s + m.tep8, 0) / tempsWithTep8.length).toFixed(1) 
           : 'N/A';
+
+        // st1-tilojen analyysi
+        const st1Data = merged.filter(m => m.st1 !== null && m.st1 !== undefined);
+        const st1Counts = {};
+        const st1Labels = {
+          '0': 'Jäähdytys (st1=0)',
+          '1': 'Lämmitys (st1=1)',
+          '4': 'Sulatus (st1=4)'
+        };
+        
+        st1Data.forEach(m => {
+          const st1 = String(m.st1);
+          st1Counts[st1] = (st1Counts[st1] || 0) + 1;
+        });
+        
+        const totalSt1Points = st1Data.length;
+        const st1Stats = {};
+        for (const [st1, count] of Object.entries(st1Counts)) {
+          st1Stats[st1] = {
+            count,
+            percentage: ((count / totalSt1Points) * 100).toFixed(1),
+            label: st1Labels[st1] || `st1=${st1}`
+          };
+        }
 
         // Liukuva keskiarvo teholle (2h) jos aikaväli >= 3 päivää
         const useSmoothPower = days >= 3;
@@ -588,6 +783,22 @@ export default {
       border-color: #667eea;
       color: #ffffff;
     }
+    .clear-cache-btn {
+      padding: 10px 20px;
+      border: 2px solid rgba(239, 68, 68, 0.5);
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      text-decoration: none;
+      transition: all 0.3s ease;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .clear-cache-btn:hover {
+      background: rgba(239, 68, 68, 0.3);
+      border-color: #ef4444;
+      color: #ffffff;
+    }
         
         .heatmap-container {
             background: rgba(255, 255, 255, 0.05);
@@ -661,7 +872,9 @@ export default {
       <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
       <a href="/cooldown-raportti" class="nav-btn">❄️ Cooldown</a>
       <a href="/warmup-raportti" class="nav-btn">🔥 Warmup</a>
+      <a href="/lammitys-raportti" class="nav-btn">🔥 Lämmitys</a>
       <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
+      <a href="/clear-cache" class="clear-cache-btn">🗑️ Tyhjennä välimuisti</a>
     </div>
     
     <div class="period-selector">
@@ -703,6 +916,33 @@ export default {
       </div>
     </div>
 
+    ${totalSt1Points > 0 ? `
+    <h2>Kompressorin tilat (st1)</h2>
+    <div class="stats">
+      ${st1Stats['1'] ? `
+      <div class="stat-card" style="border-color: rgba(249, 115, 22, 0.5); background: rgba(249, 115, 22, 0.1);">
+        <div class="stat-label">Lämmitys (st1=1)</div>
+        <div class="stat-value">${st1Stats['1'].percentage}%</div>
+        <div class="stat-label">${st1Stats['1'].count} mittausta</div>
+      </div>
+      ` : ''}
+      ${st1Stats['0'] ? `
+      <div class="stat-card" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.1);">
+        <div class="stat-label">Jäähdytys (st1=0)</div>
+        <div class="stat-value">${st1Stats['0'].percentage}%</div>
+        <div class="stat-label">${st1Stats['0'].count} mittausta</div>
+      </div>
+      ` : ''}
+      ${st1Stats['4'] ? `
+      <div class="stat-card" style="border-color: rgba(236, 72, 153, 0.5); background: rgba(236, 72, 153, 0.1);">
+        <div class="stat-label">Sulatus (st1=4)</div>
+        <div class="stat-value">${st1Stats['4'].percentage}%</div>
+        <div class="stat-label">${st1Stats['4'].count} mittausta</div>
+      </div>
+      ` : ''}
+    </div>
+    ` : ''}
+
     ${problems.length > 0 ? `
     <div class="problems">
       <h3>⚠️ Havaitut ongelmat</h3>
@@ -717,12 +957,19 @@ export default {
 
     <h2>Käyttö hintaryhmittäin</h2>
     <div class="chart-container">
-      <canvas id="quintileChart"></canvas>
+      <canvas id="quintileChart" width="800" height="400"></canvas>
     </div>
 
-    <h2>Teho vs. Hinta aikasarjana</h2>
+    ${totalSt1Points > 0 ? `
+    <h2>Kompressorin tilojen jakauma</h2>
     <div class="chart-container">
-      <canvas id="timeseriesChart"></canvas>
+      <canvas id="st1PieChart" width="800" height="400"></canvas>
+    </div>
+    ` : ''}
+
+    <h2>Teho, Hinta ja st1-tila aikasarjana</h2>
+    <div class="chart-container">
+      <canvas id="timeseriesChart" width="800" height="400"></canvas>
     </div>
   </div>
 
@@ -730,6 +977,10 @@ export default {
     function changePeriod(period) {
       window.location.href = '?period=' + period;
     }
+    
+    const st1Stats = ${JSON.stringify(st1Stats)};
+    const totalSt1Points = ${totalSt1Points};
+    const merged = ${JSON.stringify(merged)};
     
     const quintileData = ${JSON.stringify(quintilePercents.map(parseFloat))};
     const maxQuintile = Math.max(...quintileData);
@@ -782,6 +1033,63 @@ export default {
       }
     });
 
+    // st1-tilajakauma pie chart
+    if (totalSt1Points > 0) {
+      const st1ChartData = [];
+      const st1ChartLabels = [];
+      const st1ChartColors = [];
+      
+      if (st1Stats['1']) {
+        st1ChartLabels.push('Lämmitys (st1=1)');
+        st1ChartData.push(parseFloat(st1Stats['1'].percentage));
+        st1ChartColors.push('rgba(249, 115, 22, 0.8)');
+      }
+      if (st1Stats['0']) {
+        st1ChartLabels.push('Jäähdytys (st1=0)');
+        st1ChartData.push(parseFloat(st1Stats['0'].percentage));
+        st1ChartColors.push('rgba(59, 130, 246, 0.8)');
+      }
+      if (st1Stats['4']) {
+        st1ChartLabels.push('Sulatus (st1=4)');
+        st1ChartData.push(parseFloat(st1Stats['4'].percentage));
+        st1ChartColors.push('rgba(236, 72, 153, 0.8)');
+      }
+      
+      new Chart(document.getElementById('st1PieChart'), {
+        type: 'doughnut',
+        data: {
+          labels: st1ChartLabels,
+          datasets: [{
+            data: st1ChartData,
+            backgroundColor: st1ChartColors,
+            borderColor: st1ChartColors.map(c => c.replace('0.8', '1')),
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { 
+                color: '#ffffff',
+                font: { size: 14 }
+              }
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  return context.label + ': ' + context.parsed + '% (' + 
+                         (context.parsed * totalSt1Points / 100).toFixed(0) + ' mittausta)';
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
     // Aikasarja
     new Chart(document.getElementById('timeseriesChart'), {
       type: 'line',
@@ -795,7 +1103,8 @@ export default {
             backgroundColor: 'rgba(0, 217, 255, 0.1)',
             borderWidth: 2,
             tension: 0.1,
-            yAxisID: 'y'
+            yAxisID: 'y',
+            order: 1
           },
           {
             label: 'Hinta (c/kWh)',
@@ -804,7 +1113,18 @@ export default {
             backgroundColor: 'rgba(251, 146, 60, 0.1)',
             borderWidth: 2,
             tension: 0.1,
-            yAxisID: 'y1'
+            yAxisID: 'y1',
+            order: 2
+          },
+          {
+            label: 'st1-tila',
+            data: ${JSON.stringify(merged.map(m => m.st1))},
+            borderColor: '#a78bfa',
+            backgroundColor: 'rgba(167, 139, 250, 0.1)',
+            borderWidth: 2,
+            stepped: true,
+            yAxisID: 'y2',
+            order: 3
           }
         ]
       },
@@ -821,11 +1141,30 @@ export default {
                 const hours = String(date.getHours()).padStart(2, '0');
                 const minutes = String(date.getMinutes()).padStart(2, '0');
                 return day + '.' + month + '. ' + hours + ':' + minutes;
+              },
+              afterLabel: function(context) {
+                const idx = context.dataIndex;
+                const st1 = merged[idx]?.st1;
+                if (st1 !== null && st1 !== undefined) {
+                  const st1Labels = {
+                    '0': 'st1=0 (Jäähdytys)',
+                    '1': 'st1=1 (Lämmitys)',
+                    '4': 'st1=4 (Sulatus)'
+                  };
+                  return st1Labels[String(st1)] || 'st1=' + st1;
+                }
+                return '';
               }
             }
           },
           legend: {
-            labels: { color: '#ffffff' }
+            labels: { 
+              color: '#ffffff',
+              filter: function(item) {
+                // Näytä st1-tila selitteessä
+                return true;
+              }
+            }
           }
         },
         scales: {
@@ -843,6 +1182,25 @@ export default {
             position: 'right', 
             title: { display: true, text: 'Hinta (c/kWh)', color: '#fb923c' },
             ticks: { color: '#a0aec0' },
+            grid: { drawOnChartArea: false }
+          },
+          y2: {
+            type: 'linear',
+            display: true,
+            position: 'right',
+            title: { display: true, text: 'st1', color: '#a78bfa' },
+            ticks: { 
+              color: '#a0aec0',
+              stepSize: 1,
+              callback: function(value) {
+                if (value === 0) return '0';
+                if (value === 1) return '1';
+                if (value === 4) return '4';
+                return '';
+              }
+            },
+            min: -0.5,
+            max: 4.5,
             grid: { drawOnChartArea: false }
           },
           x: {
@@ -1344,6 +1702,7 @@ export default {
             <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
             <a href="/cooldown-raportti" class="nav-btn">❄️ Cooldown</a>
             <a href="/warmup-raportti" class="nav-btn">🔥 Warmup</a>
+            <a href="/lammitys-raportti" class="nav-btn">🔥 Lämmitys</a>
             <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
         </div>
         
@@ -1801,6 +2160,799 @@ export default {
       }
     }
 
+    // GET /lammitys-raportti
+    if (url.pathname === '/lammitys-raportti' && request.method === 'GET') {
+      try {
+        const period = url.searchParams.get('period') || 'year';
+        
+        // Tarkista KV-välimuisti ensin
+        const cacheKey = `report_lammitys_${period}`;
+        const cached = await env.KV.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+          });
+        }
+        
+        // Aikavälin valinta
+        const periodMap = {
+          '24h': 1,
+          '3d': 3,
+          'week': 7,
+          'month': 30,
+          'year': 365,
+          'max': 3650
+        };
+        const daysBack = periodMap[period] || 7;
+        const periodLabels = {
+          '24h': '24 tuntia',
+          '3d': '3 päivää',
+          'week': 'Viikko',
+          'month': 'Kuukausi',
+          'year': 'Vuosi',
+          'max': 'Kaikki'
+        };
+        
+        const startTime = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
+        
+        // Ryhmittele peräkkäiset samat tilat jaksoksi, katko jos yli 5 min tauko
+        const stateChanges = await env.DB.prepare(`
+          WITH state_changes AS (
+            SELECT 
+              timestamp,
+              st1,
+              tep8 as outdoor_temp,
+              tep2 as storage_temp,
+              tep1, tep3, tep4, tep5, tep6,
+              pwr,
+              LAG(st1) OVER (ORDER BY timestamp) as prev_st1,
+              LAG(timestamp) OVER (ORDER BY timestamp) as prev_ts,
+              LAG(tep2) OVER (ORDER BY timestamp) as prev_storage_temp
+            FROM (
+              SELECT timestamp, st1, tep8, tep2, tep1, tep3, tep4, tep5, tep6, pwr
+              FROM telemetry 
+              WHERE st1 IS NOT NULL
+                AND timestamp > ?
+              ORDER BY timestamp DESC
+              LIMIT 10000
+            )
+            ORDER BY timestamp ASC
+          ),
+          islands AS (
+            SELECT 
+              timestamp,
+              st1,
+              outdoor_temp,
+              storage_temp,
+              prev_storage_temp,
+              tep1, tep3, tep4, tep5, tep6,
+              pwr,
+              CASE 
+                WHEN st1 != prev_st1 OR (timestamp - prev_ts) > 300 THEN 1 
+                ELSE 0 
+              END as is_new_period
+            FROM state_changes
+          ),
+          island_groups AS (
+            SELECT 
+              timestamp,
+              st1,
+              outdoor_temp,
+              storage_temp,
+              prev_storage_temp,
+              tep1, tep3, tep4, tep5, tep6,
+              pwr,
+              SUM(is_new_period) OVER (ORDER BY timestamp) as period_id
+            FROM islands
+          ),
+          periods AS (
+            SELECT 
+              st1,
+              MIN(timestamp) as start_time,
+              MAX(timestamp) as end_time,
+              (MAX(timestamp) - MIN(timestamp)) / 60.0 as duration_min,
+              AVG(outdoor_temp) as outdoor_temp,
+              (SELECT storage_temp FROM island_groups ig2 
+               WHERE ig2.period_id = island_groups.period_id 
+               ORDER BY timestamp ASC LIMIT 1) as start_storage_temp,
+              (SELECT storage_temp FROM island_groups ig3 
+               WHERE ig3.period_id = island_groups.period_id 
+               ORDER BY timestamp DESC LIMIT 1) as end_storage_temp,
+              AVG(pwr) as pwr,
+              COUNT(*) as num_readings
+            FROM island_groups
+            GROUP BY period_id, st1
+            HAVING COUNT(*) >= 2
+          )
+          SELECT * FROM periods
+          WHERE duration_min >= 0.5
+          ORDER BY start_time ASC
+        `).bind(startTime).all();
+        
+        // Analysoi lämmitysjaksot (st1=1) ja jäähtymiskaudet (st1=0)
+        const heatingPeriods = [];
+        const coolingPeriods = [];
+        
+        stateChanges.results.forEach(period => {
+          const st1 = String(period.st1);
+          
+          if (st1 === '1') {
+            // Lämmitysjakso - kompressori ajaa
+            const tempRise = period.end_storage_temp - period.start_storage_temp;
+            const heatingRate = period.duration_min > 0 ? (tempRise * 60 / period.duration_min) : 0; // °C/h
+            
+            heatingPeriods.push({
+              duration: period.duration_min,
+              outdoor_temp: period.outdoor_temp,
+              pwr: period.pwr || 0,
+              temp_rise: tempRise,
+              heating_rate: heatingRate,
+              start_temp: period.start_storage_temp,
+              end_temp: period.end_storage_temp
+            });
+          } else if (st1 === '0') {
+            // Jäähtymiskausi - kompressori ei aja
+            const tempDrop = period.start_storage_temp - period.end_storage_temp;
+            const coolingRate = period.duration_min > 0 ? (tempDrop * 60 / period.duration_min) : 0; // °C/h
+            
+            // Suodata: vähintään 10 min kesto ja positiivinen jäähtyminen
+            if (period.duration_min >= 10 && tempDrop > 0.5) {
+              coolingPeriods.push({
+                duration: period.duration_min,
+                outdoor_temp: period.outdoor_temp,
+                temp_drop: tempDrop,
+                cooling_rate: coolingRate,
+                start_temp: period.start_storage_temp,
+                end_temp: period.end_storage_temp
+              });
+            }
+          }
+        });
+        
+        // Tilastot
+        const stats = {
+          heating: {
+            count: heatingPeriods.length,
+            avg_duration: heatingPeriods.length > 0 ? heatingPeriods.reduce((sum, p) => sum + p.duration, 0) / heatingPeriods.length : 0,
+            avg_pwr: heatingPeriods.length > 0 ? heatingPeriods.reduce((sum, p) => sum + p.pwr, 0) / heatingPeriods.length : 0,
+            avg_heating_rate: heatingPeriods.length > 0 ? heatingPeriods.reduce((sum, p) => sum + p.heating_rate, 0) / heatingPeriods.length : 0
+          },
+          cooling: {
+            count: coolingPeriods.length,
+            avg_duration: coolingPeriods.length > 0 ? coolingPeriods.reduce((sum, p) => sum + p.duration, 0) / coolingPeriods.length : 0,
+            avg_cooling_rate: coolingPeriods.length > 0 ? coolingPeriods.reduce((sum, p) => sum + p.cooling_rate, 0) / coolingPeriods.length : 0
+          }
+        };
+        
+        // HTML raportti
+        const html = `<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lämmitysraportti</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #f0f0f0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding: 20px;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            font-size: 2.5em;
+            text-align: center;
+            margin-bottom: 10px;
+            background: linear-gradient(90deg, #f97316, #fb923c);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #94a3b8;
+            margin-bottom: 30px;
+            font-size: 1.1em;
+        }
+        
+        .nav-menu {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        
+        .nav-btn {
+            padding: 12px 24px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            color: #f0f0f0;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            font-weight: 500;
+        }
+        
+        .nav-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+        
+        .stat-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 25px;
+            border-radius: 15px;
+            border: 1px solid rgba(249, 115, 22, 0.3);
+        }
+        
+        .stat-card h3 {
+            font-size: 0.9em;
+            color: #fb923c;
+            margin-bottom: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .stat-card .value {
+            font-size: 2.5em;
+            font-weight: 700;
+            color: #f97316;
+            margin-bottom: 5px;
+        }
+        
+        .stat-card .label {
+            font-size: 0.9em;
+            color: #94a3b8;
+        }
+        
+        .chart-container {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 25px;
+            border-radius: 15px;
+            margin: 30px 0;
+            border: 1px solid rgba(249, 115, 22, 0.3);
+        }
+        
+        .chart-container h2 {
+            font-size: 1.5em;
+            margin-bottom: 20px;
+            color: #fb923c;
+        }
+        
+        .canvas-wrapper {
+            position: relative;
+            height: 400px;
+        }
+        
+        .period-selector {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        
+        .period-btn {
+            padding: 10px 20px;
+            background: rgba(249, 115, 22, 0.2);
+            border: 1px solid rgba(249, 115, 22, 0.4);
+            border-radius: 8px;
+            color: #f0f0f0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+        }
+        
+        .period-btn:hover, .period-btn.active {
+            background: rgba(249, 115, 22, 0.4);
+            border-color: #f97316;
+        }
+        
+        .info-icon {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            background: rgba(59, 130, 246, 0.3);
+            border: 1px solid rgba(59, 130, 246, 0.5);
+            border-radius: 50%;
+            text-align: center;
+            line-height: 20px;
+            font-size: 0.8em;
+            color: #60a5fa;
+            cursor: help;
+            margin-left: 10px;
+            position: relative;
+        }
+        
+        .info-icon:hover .tooltip {
+            display: block;
+        }
+        
+        .tooltip {
+            display: none;
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30, 41, 59, 0.98);
+            color: #f0f0f0;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid rgba(59, 130, 246, 0.5);
+            font-size: 0.9em;
+            line-height: 1.5;
+            width: 350px;
+            z-index: 1000;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            text-align: left;
+        }
+        
+        .tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 8px solid transparent;
+            border-top-color: rgba(30, 41, 59, 0.98);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔥 Lämmitys- ja jäähdytys (st1)</h1>
+        <div class="subtitle">Kompressorin lämmitys (st1=1) ja jäähtymisjaksojen (st1=0) analyysi (${periodLabels[period]})</div>
+        
+        <div class="nav-menu">
+            <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
+            <a href="/cooldown-raportti" class="nav-btn">❄️ Cooldown</a>
+            <a href="/warmup-raportti" class="nav-btn">🔥 Warmup</a>
+            <a href="/lammitys-raportti" class="nav-btn">🔥 Lämmitys</a>
+            <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
+            <a href="/clear-cache" class="clear-cache-btn">🗑️ Tyhjennä välimuisti</a>
+            <a href="/clear-cache" class="clear-cache-btn">🗑️ Tyhjennä välimuisti</a>
+        </div>
+        
+        <div class="period-selector">
+            <a href="?period=24h" class="period-btn ${period === '24h' ? 'active' : ''}">24h</a>
+            <a href="?period=3d" class="period-btn ${period === '3d' ? 'active' : ''}">3 päivää</a>
+            <a href="?period=week" class="period-btn ${period === 'week' ? 'active' : ''}">Viikko</a>
+            <a href="?period=month" class="period-btn ${period === 'month' ? 'active' : ''}">Kuukausi</a>
+            <a href="?period=year" class="period-btn ${period === 'year' ? 'active' : ''}">Vuosi</a>
+            <a href="?period=max" class="period-btn ${period === 'max' ? 'active' : ''}">Kaikki</a>
+        </div>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>Lämmitysjaksot</h3>
+                <div class="value">${stats.heating.count}</div>
+                <div class="label">kpl yhteensä</div>
+            </div>
+            <div class="stat-card">
+                <h3>Keskimääräinen kesto</h3>
+                <div class="value">${stats.heating.avg_duration.toFixed(1)}</div>
+                <div class="label">minuuttia</div>
+            </div>
+            <div class="stat-card">
+                <h3>Keskimääräinen PWR</h3>
+                <div class="value">${stats.heating.avg_pwr.toFixed(0)}</div>
+                <div class="label">%</div>
+            </div>
+            <div class="stat-card">
+                <h3>Lämmitysnopeus</h3>
+                <div class="value">${stats.heating.avg_heating_rate.toFixed(1)}</div>
+                <div class="label">°C/h keskiarvo</div>
+            </div>
+        </div>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>Jäähtymiskaudet</h3>
+                <div class="value">${stats.cooling.count}</div>
+                <div class="label">kpl yhteensä</div>
+            </div>
+            <div class="stat-card">
+                <h3>Keskimääräinen kesto</h3>
+                <div class="value">${stats.cooling.avg_duration.toFixed(1)}</div>
+                <div class="label">minuuttia</div>
+            </div>
+            <div class="stat-card">
+                <h3>Jäähtymisnopeius</h3>
+                <div class="value">${stats.cooling.avg_cooling_rate.toFixed(2)}</div>
+                <div class="label">°C/h keskiarvo</div>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Lämmitysjaksojen pituus vs. ulkolämpötila
+                <span class="info-icon">i
+                    <span class="tooltip">Näyttää kuinka kauan kompressori ajaa (st1=1) eri ulkolämpötiloissa. Kylmemmällä säällä lämmitysjakso on yleensä pidempi. Scatter-pisteet näyttävät yksittäiset jaksot, viiva on binnattu keskiarvo (2°C binit).</span>
+                </span>
+            </h2>
+            <div class="canvas-wrapper">
+                <canvas id="heatingDurationTempChart" width="800" height="400"></canvas>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Lämmitysjaksojen pituus vs. PWR-arvo
+                <span class="info-icon">i
+                    <span class="tooltip">Näyttää kuinka PWR-arvo (kompressorin teho %) vaikuttaa lämmitysjakson kestoon. Korkeampi PWR = lyhyempi jakso, matalampi PWR = pidempi jakso. Viiva = binnattu keskiarvo (5% PWR binit).</span>
+                </span>
+            </h2>
+            <div class="canvas-wrapper">
+                <canvas id="heatingDurationPwrChart" width="800" height="400"></canvas>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Lämmitysnopeus vs. ulkolämpötila
+                <span class="info-icon">i
+                    <span class="tooltip">Varaajan lämpötilan nousunopeius (°C/h) lämmitysjakson aikana. Ulkolämpötila vaikuttaa kompressorin tehokkuuteen: kylmemmällä säällä lämmitysnopeus yleensä hitaampaa.</span>
+                </span>
+            </h2>
+            <div class="canvas-wrapper">
+                <canvas id="heatingRateTempChart" width="800" height="400"></canvas>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Lämmitysnopeus vs. PWR-arvo
+                <span class="info-icon">i
+                    <span class="tooltip">Lämmitysnopeius eri PWR-arvoilla. Korkeampi PWR (%) = korkeampi kompressoriteho = nopeampi lämpötilan nousu varaajassa. Tämä data on tärkeää pörssioptimoinnissa: millä teholla kannattaa lämmittää?</span>
+                </span>
+            </h2>
+            <div class="canvas-wrapper">
+                <canvas id="heatingRatePwrChart" width="800" height="400"></canvas>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Jäähtymisnopeius vs. ulkolämpötila
+                <span class="info-icon">i
+                    <span class="tooltip">Varaajan lämpöhäviönopeus (°C/h) kun kompressori on pois päältä (st1=0). Kertoo kuinka nopeasti varaaja jäähtyy ilman lämmitystä. Tärkeää pörssioptimoinnissa: kuinka kauan voidaan jättää lämmitys pois päältä kalliina tunteina?</span>
+                </span>
+            </h2>
+            <div class="canvas-wrapper">
+                <canvas id="coolingRateTempChart" width="800" height="400"></canvas>
+            </div>
+        </div>
+        
+    <script>
+        const heatingPeriodsAll = ${JSON.stringify(heatingPeriods)};
+        const coolingPeriodsAll = ${JSON.stringify(coolingPeriods)};
+        
+        // Binned average -funktio
+        function aggregateToBins(data, xKey, yKey, binSize) {
+            const bins = {};
+            data.forEach(item => {
+                const binCenter = Math.round(item[xKey] / binSize) * binSize;
+                if (!bins[binCenter]) bins[binCenter] = [];
+                bins[binCenter].push(item[yKey]);
+            });
+            
+            const aggregated = [];
+            for (const binCenter in bins) {
+                const values = bins[binCenter];
+                const avg = values.reduce((a, b) => a + b, 0) / values.length;
+                aggregated.push({x: parseFloat(binCenter), y: avg});
+            }
+            
+            return aggregated.sort((a, b) => a.x - b.x);
+        }
+        
+        // Graafit
+        
+        // 1. Lämmitysjaksojen pituus vs. ulkolämpötila
+        new Chart(document.getElementById('heatingDurationTempChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Lämmitysjakso (pisteet)',
+                    data: heatingPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.duration})),
+                    backgroundColor: 'rgba(249, 115, 22, 0.3)',
+                    borderColor: 'rgba(249, 115, 22, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Keskiarvo',
+                    data: aggregateToBins(heatingPeriodsAll, 'outdoor_temp', 'duration', 2),
+                    backgroundColor: 'rgba(249, 115, 22, 0)',
+                    borderColor: 'rgba(249, 115, 22, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(1)} min (ka @ \${ctx.parsed.x.toFixed(0)}°C)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(1)} min @ \${ctx.parsed.x.toFixed(1)}°C\`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Jakson pituus (min)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // 2. Lämmitysjaksojen pituus vs. PWR
+        new Chart(document.getElementById('heatingDurationPwrChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Lämmitysjakso (pisteet)',
+                    data: heatingPeriodsAll.map(p => ({x: p.pwr, y: p.duration})),
+                    backgroundColor: 'rgba(249, 115, 22, 0.3)',
+                    borderColor: 'rgba(249, 115, 22, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Keskiarvo',
+                    data: aggregateToBins(heatingPeriodsAll, 'pwr', 'duration', 5),
+                    backgroundColor: 'rgba(249, 115, 22, 0)',
+                    borderColor: 'rgba(249, 115, 22, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(1)} min (ka @ PWR \${ctx.parsed.x.toFixed(0)}%)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(1)} min @ PWR \${ctx.parsed.x.toFixed(0)}%\`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Jakson pituus (min)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // 3. Lämmitysnopeus vs. ulkolämpötila
+        new Chart(document.getElementById('heatingRateTempChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Lämmitysnopeus (pisteet)',
+                    data: heatingPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.heating_rate})),
+                    backgroundColor: 'rgba(251, 146, 60, 0.3)',
+                    borderColor: 'rgba(251, 146, 60, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Keskiarvo',
+                    data: aggregateToBins(heatingPeriodsAll, 'outdoor_temp', 'heating_rate', 2),
+                    backgroundColor: 'rgba(251, 146, 60, 0)',
+                    borderColor: 'rgba(251, 146, 60, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h (ka @ \${ctx.parsed.x.toFixed(0)}°C)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h @ \${ctx.parsed.x.toFixed(1)}°C\`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Lämmitysnopeus (°C/h)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // 4. Lämmitysnopeus vs. PWR
+        new Chart(document.getElementById('heatingRatePwrChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Lämmitysnopeus (pisteet)',
+                    data: heatingPeriodsAll.map(p => ({x: p.pwr, y: p.heating_rate})),
+                    backgroundColor: 'rgba(251, 146, 60, 0.3)',
+                    borderColor: 'rgba(251, 146, 60, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Keskiarvo',
+                    data: aggregateToBins(heatingPeriodsAll, 'pwr', 'heating_rate', 5),
+                    backgroundColor: 'rgba(251, 146, 60, 0)',
+                    borderColor: 'rgba(251, 146, 60, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h (ka @ PWR \${ctx.parsed.x.toFixed(0)}%)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h @ PWR \${ctx.parsed.x.toFixed(0)}%\`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Lämmitysnopeus (°C/h)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        // 5. Jäähtymisnopeius vs. ulkolämpötila
+        new Chart(document.getElementById('coolingRateTempChart'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Jäähtymisnopeius (pisteet)',
+                    data: coolingPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.cooling_rate})),
+                    backgroundColor: 'rgba(59, 130, 246, 0.3)',
+                    borderColor: 'rgba(59, 130, 246, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Keskiarvo',
+                    data: aggregateToBins(coolingPeriodsAll, 'outdoor_temp', 'cooling_rate', 2),
+                    backgroundColor: 'rgba(59, 130, 246, 0)',
+                    borderColor: 'rgba(59, 130, 246, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#f0f0f0' } },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h (ka @ \${ctx.parsed.x.toFixed(0)}°C)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(2)} °C/h @ \${ctx.parsed.x.toFixed(1)}°C\`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: { display: true, text: 'Jäähtymisnopeius (°C/h)', color: '#f0f0f0' },
+                        ticks: { color: '#f0f0f0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+        
+        console.log('Heating periods:', heatingPeriodsAll.length);
+        console.log('Cooling periods:', coolingPeriodsAll.length);
+    </script>
+    </div>
+</body>
+</html>`;
+        
+        await env.KV.put(cacheKey, html, { expirationTtl: 3 * 60 * 60 });
+        
+        return new Response(html, {
+          headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' }
+        });
+      } catch (error) {
+        return new Response(`Virhe: ${error.message}`, {
+          status: 500,
+          headers: { 'Content-Type': 'text/plain' }
+        });
+      }
+    }
+
     // GET /sulatus-raportti
     if (url.pathname === '/sulatus-raportti' && request.method === 'GET') {
       try {
@@ -2245,7 +3397,9 @@ export default {
             <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
             <a href="/cooldown-raportti" class="nav-btn">❄️ Cooldown</a>
             <a href="/warmup-raportti" class="nav-btn">🔥 Warmup</a>
+            <a href="/lammitys-raportti" class="nav-btn">🔥 Lämmitys</a>
             <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
+            <a href="/clear-cache" class="clear-cache-btn">🗑️ Tyhjennä välimuisti</a>
         </div>
         
         <div class="period-selector">
@@ -2330,35 +3484,19 @@ export default {
             </table>
         </div>
         
-        <!-- Lämmitysjaksojen pituus vs. ulkolämpötila -->
+        <!-- Jaksojen kesto vs. ulkolämpötila (yhdistetty) -->
         <div class="chart-container">
-            <h2>Lämmitysjakson pituus eri ulkolämpötiloissa</h2>
+            <h2>Sulatusjaksojen pituus eri ulkolämpötiloissa</h2>
             <div class="chart-wrapper">
-                <canvas id="heatingDurationChart"></canvas>
+                <canvas id="durationTempChart" width="800" height="400"></canvas>
             </div>
         </div>
         
-        <!-- Sulatusjaksojen pituus vs. ulkolämpötila -->
+        <!-- Jaksojen kesto vs. PWR (yhdistetty) -->
         <div class="chart-container">
-            <h2>Sulatusjakson pituus eri ulkolämpötiloissa</h2>
+            <h2>Sulatusjaksojen pituus eri PWR-tasoilla</h2>
             <div class="chart-wrapper">
-                <canvas id="defrostDurationChart"></canvas>
-            </div>
-        </div>
-        
-        <!-- Lämmitysjaksojen pituus vs. PWR -->
-        <div class="chart-container">
-            <h2>Lämmitysjakson pituus eri PWR-tasoilla</h2>
-            <div class="chart-wrapper">
-                <canvas id="heatingPwrChart"></canvas>
-            </div>
-        </div>
-        
-        <!-- Sulatusjaksojen pituus vs. PWR -->
-        <div class="chart-container">
-            <h2>Sulatusjakson pituus eri PWR-tasoilla</h2>
-            <div class="chart-wrapper">
-                <canvas id="defrostPwrChart"></canvas>
+                <canvas id="durationPwrChart" width="800" height="400"></canvas>
             </div>
         </div>
         
@@ -2366,15 +3504,7 @@ export default {
         <div class="chart-container">
             <h2>Sulatusten tiheys (sulatuksia/tunti) ulkolämpötilan mukaan</h2>
             <div class="chart-wrapper">
-                <canvas id="defrostFrequencyChart"></canvas>
-            </div>
-        </div>
-        
-        <!-- Sulatustiheys vs. PWR -->
-        <div class="chart-container">
-            <h2>Sulatusten tiheys (sulatuksia/tunti) PWR-tason mukaan</h2>
-            <div class="chart-wrapper">
-                <canvas id="defrostFrequencyPwrChart"></canvas>
+                <canvas id="defrostFrequencyChart" width="800" height="400"></canvas>
             </div>
         </div>
         
@@ -2423,7 +3553,7 @@ export default {
         const defrostPeriodsAll = ${JSON.stringify(defrostPeriods)};
         const defrostIntervalsAll = ${JSON.stringify(defrostIntervals)};
         
-        let heatingChart, defrostChart, heatingPwrChart, defrostPwrChart, defrostFrequencyChart, defrostFrequencyPwrChart;
+        let durationTempChart, durationPwrChart, defrostFrequencyChart;
         
         function changePeriod(period) {
             window.location.href = '?period=' + period;
@@ -2454,6 +3584,23 @@ export default {
             return data.filter(p => p[valueKey] >= p1_5 && p[valueKey] <= p98_5);
         }
         
+        function aggregateToBins(data, xKey, yKey, binSize) {
+            if (data.length === 0) return [];
+            
+            const bins = {};
+            data.forEach(item => {
+                const binCenter = Math.round(item[xKey] / binSize) * binSize;
+                if (!bins[binCenter]) bins[binCenter] = [];
+                bins[binCenter].push(item[yKey]);
+            });
+            
+            return Object.keys(bins).map(key => {
+                const values = bins[key];
+                const avg = values.reduce((a, b) => a + b, 0) / values.length;
+                return { x: parseFloat(key), y: avg };
+            }).sort((a, b) => a.x - b.x);
+        }
+        
         function updateCharts() {
             const filterEnabled = document.getElementById('filterOutliers').checked;
             
@@ -2473,73 +3620,41 @@ export default {
             }
             
             // Päivitä graafit
-            heatingChart.data.datasets[0].data = heatingPeriods.map(p => ({x: p.outdoor_temp, y: p.duration}));
-            heatingChart.update();
+            // Vain sulatuspisteet ja trendit
+            durationTempChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.outdoor_temp, y: p.duration}));
+            durationTempChart.data.datasets[1].data = aggregateToBins(defrostPeriods, 'outdoor_temp', 'duration', 2);
+            durationTempChart.update();
             
-            defrostChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.outdoor_temp, y: p.duration}));
-            defrostChart.update();
-            
-            heatingPwrChart.data.datasets[0].data = heatingPeriods.map(p => ({x: p.pwr, y: p.duration}));
-            heatingPwrChart.update();
-            
-            defrostPwrChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.pwr, y: p.duration}));
-            defrostPwrChart.update();
+            durationPwrChart.data.datasets[0].data = defrostPeriods.map(p => ({x: p.pwr, y: p.duration}));
+            durationPwrChart.data.datasets[1].data = aggregateToBins(defrostPeriods, 'pwr', 'duration', 5);
+            durationPwrChart.update();
             
             defrostFrequencyChart.data.datasets[0].data = defrostIntervals.map(p => ({x: p.outdoor_temp, y: p.frequency_per_hour}));
+            defrostFrequencyChart.data.datasets[1].data = aggregateToBins(defrostIntervals, 'outdoor_temp', 'frequency_per_hour', 2);
+            defrostFrequencyChart.data.datasets[2].data = aggregateToBins(defrostIntervals, 'outdoor_temp', 'pwr', 2);
             defrostFrequencyChart.update();
-            
-            defrostFrequencyPwrChart.data.datasets[0].data = defrostIntervals.map(p => ({x: p.pwr, y: p.frequency_per_hour}));
-            defrostFrequencyPwrChart.update();
         }
         
-        // Lämmitysjaksojen pituus vs. ulkolämpötila
-        heatingChart = new Chart(document.getElementById('heatingDurationChart'), {
-            type: 'scatter',
-            data: {
-                datasets: [{
-                    label: 'Lämmitysjakso',
-                    data: heatingPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.duration})),
-                    backgroundColor: 'rgba(34, 197, 94, 0.6)',
-                    borderColor: 'rgba(34, 197, 94, 1)',
-                    pointRadius: 5
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { labels: { color: '#f0f0f0' } },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(1)} min @ \${ctx.parsed.x.toFixed(1)}°C\`
-                        }
-                    }
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
-                        ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
-                    },
-                    y: {
-                        title: { display: true, text: 'Jakson pituus (min)', color: '#f0f0f0' },
-                        ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
-                    }
-                }
-            }
-        });
-        
         // Sulatusjaksojen pituus vs. ulkolämpötila
-        defrostChart = new Chart(document.getElementById('defrostDurationChart'), {
+        durationTempChart = new Chart(document.getElementById('durationTempChart'), {
             type: 'scatter',
             data: {
                 datasets: [{
-                    label: 'Sulatusjakso',
+                    label: 'Sulatusjakso (pisteet)',
                     data: defrostPeriodsAll.map(p => ({x: p.outdoor_temp, y: p.duration})),
-                    backgroundColor: 'rgba(59, 130, 246, 0.6)',
+                    backgroundColor: 'rgba(59, 130, 246, 0.3)',
+                    borderColor: 'rgba(59, 130, 246, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Sulatus keskiarvo',
+                    data: aggregateToBins(defrostPeriodsAll, 'outdoor_temp', 'duration', 2),
+                    backgroundColor: 'rgba(59, 130, 246, 0)',
                     borderColor: 'rgba(59, 130, 246, 1)',
-                    pointRadius: 5
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
                 }]
             },
             options: {
@@ -2549,51 +3664,19 @@ export default {
                     legend: { labels: { color: '#f0f0f0' } },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(1)} min @ \${ctx.parsed.x.toFixed(1)}°C\`
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(1)} min (ka @ \${ctx.parsed.x.toFixed(0)}°C)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(1)} min @ \${ctx.parsed.x.toFixed(1)}°C\`;
+                            }
                         }
                     }
                 },
                 scales: {
                     x: {
                         title: { display: true, text: 'Ulkolämpötila (°C)', color: '#f0f0f0' },
-                        ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
-                    },
-                    y: {
-                        title: { display: true, text: 'Jakson pituus (min)', color: '#f0f0f0' },
-                        ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
-                    }
-                }
-            }
-        });
-        
-        // Lämmitysjaksojen pituus vs. PWR
-        heatingPwrChart = new Chart(document.getElementById('heatingPwrChart'), {
-            type: 'scatter',
-            data: {
-                datasets: [{
-                    label: 'Lämmitysjakso',
-                    data: heatingPeriodsAll.map(p => ({x: p.pwr, y: p.duration})),
-                    backgroundColor: 'rgba(249, 115, 22, 0.6)',
-                    borderColor: 'rgba(249, 115, 22, 1)',
-                    pointRadius: 5
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { labels: { color: '#f0f0f0' } },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(1)} min @ PWR \${ctx.parsed.x.toFixed(0)}%\`
-                        }
-                    }
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
                         ticks: { color: '#f0f0f0' },
                         grid: { color: 'rgba(255, 255, 255, 0.1)' }
                     },
@@ -2607,15 +3690,25 @@ export default {
         });
         
         // Sulatusjaksojen pituus vs. PWR
-        defrostPwrChart = new Chart(document.getElementById('defrostPwrChart'), {
+        durationPwrChart = new Chart(document.getElementById('durationPwrChart'), {
             type: 'scatter',
             data: {
                 datasets: [{
-                    label: 'Sulatusjakso',
+                    label: 'Sulatusjakso (pisteet)',
                     data: defrostPeriodsAll.map(p => ({x: p.pwr, y: p.duration})),
-                    backgroundColor: 'rgba(14, 165, 233, 0.6)',
+                    backgroundColor: 'rgba(14, 165, 233, 0.3)',
+                    borderColor: 'rgba(14, 165, 233, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter'
+                }, {
+                    label: 'Sulatus keskiarvo',
+                    data: aggregateToBins(defrostPeriodsAll, 'pwr', 'duration', 5),
+                    backgroundColor: 'rgba(14, 165, 233, 0)',
                     borderColor: 'rgba(14, 165, 233, 1)',
-                    pointRadius: 5
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3
                 }]
             },
             options: {
@@ -2625,7 +3718,13 @@ export default {
                     legend: { labels: { color: '#f0f0f0' } },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(1)} min @ PWR \${ctx.parsed.x.toFixed(0)}%\`
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(1)} min (ka @ \${ctx.parsed.x.toFixed(0)}% PWR)\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(1)} min @ PWR \${ctx.parsed.x.toFixed(0)}%\`;
+                            }
                         }
                     }
                 },
@@ -2649,11 +3748,33 @@ export default {
             type: 'scatter',
             data: {
                 datasets: [{
-                    label: 'Sulatustiheys',
+                    label: 'Sulatustiheys (pisteet)',
                     data: defrostIntervalsAll.map(p => ({x: p.outdoor_temp, y: p.frequency_per_hour})),
-                    backgroundColor: 'rgba(236, 72, 153, 0.6)',
+                    backgroundColor: 'rgba(236, 72, 153, 0.3)',
+                    borderColor: 'rgba(236, 72, 153, 0.5)',
+                    pointRadius: 3,
+                    type: 'scatter',
+                    yAxisID: 'y'
+                }, {
+                    label: 'Sulatustiheys keskiarvo',
+                    data: aggregateToBins(defrostIntervalsAll, 'outdoor_temp', 'frequency_per_hour', 2),
+                    backgroundColor: 'rgba(236, 72, 153, 0)',
                     borderColor: 'rgba(236, 72, 153, 1)',
-                    pointRadius: 5
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3,
+                    yAxisID: 'y'
+                }, {
+                    label: 'PWR keskiarvo',
+                    data: aggregateToBins(defrostIntervalsAll, 'outdoor_temp', 'pwr', 2),
+                    backgroundColor: 'rgba(251, 146, 60, 0)',
+                    borderColor: 'rgba(251, 146, 60, 1)',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    type: 'line',
+                    tension: 0.3,
+                    yAxisID: 'y1'
                 }]
             },
             options: {
@@ -2663,7 +3784,15 @@ export default {
                     legend: { labels: { color: '#f0f0f0' } },
                     tooltip: {
                         callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(2)} sulatusta/h @ \${ctx.parsed.x.toFixed(1)}°C\`
+                            label: (ctx) => {
+                                const label = ctx.dataset.label || '';
+                                if (label.includes('PWR')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(0)}% @ \${ctx.parsed.x.toFixed(0)}°C\`;
+                                } else if (label.includes('keskiarvo')) {
+                                    return \`\${label}: \${ctx.parsed.y.toFixed(2)} sulatusta/h @ \${ctx.parsed.x.toFixed(0)}°C\`;
+                                }
+                                return \`\${label}: \${ctx.parsed.y.toFixed(2)} sulatusta/h @ \${ctx.parsed.x.toFixed(1)}°C\`;
+                            }
                         }
                     }
                 },
@@ -2674,47 +3803,20 @@ export default {
                         grid: { color: 'rgba(255, 255, 255, 0.1)' }
                     },
                     y: {
-                        title: { display: true, text: 'Sulatuksia tunnissa', color: '#f0f0f0' },
-                        ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
-                    }
-                }
-            }
-        });
-        
-        // Sulatustiheys vs. PWR
-        defrostFrequencyPwrChart = new Chart(document.getElementById('defrostFrequencyPwrChart'), {
-            type: 'scatter',
-            data: {
-                datasets: [{
-                    label: 'Sulatustiheys',
-                    data: defrostIntervalsAll.map(p => ({x: p.pwr, y: p.frequency_per_hour})),
-                    backgroundColor: 'rgba(168, 85, 247, 0.6)',
-                    borderColor: 'rgba(168, 85, 247, 1)',
-                    pointRadius: 5
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { labels: { color: '#f0f0f0' } },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => \`\${ctx.parsed.y.toFixed(2)} sulatusta/h @ PWR \${ctx.parsed.x.toFixed(0)}%\`
-                        }
-                    }
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: 'PWR (%)', color: '#f0f0f0' },
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        title: { display: true, text: 'Sulatuksia tunnissa', color: '#ec4899' },
                         ticks: { color: '#f0f0f0' },
                         grid: { color: 'rgba(255, 255, 255, 0.1)' }
                     },
-                    y: {
-                        title: { display: true, text: 'Sulatuksia tunnissa', color: '#f0f0f0' },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        title: { display: true, text: 'PWR (%)', color: '#fb923c' },
                         ticks: { color: '#f0f0f0' },
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                        grid: { drawOnChartArea: false }
                     }
                 }
             }
@@ -3123,7 +4225,9 @@ export default {
                 <a href="/raportti" class="nav-btn">⚡ Optimointi</a>
                 <a href="/cooldown-raportti" class="nav-btn">❄️ Cooldown</a>
                 <a href="/warmup-raportti" class="nav-btn">🔥 Warmup</a>
+                <a href="/lammitys-raportti" class="nav-btn">🔥 Lämmitys</a>
                 <a href="/sulatus-raportti" class="nav-btn">🧊 Sulatus</a>
+                <a href="/clear-cache" class="clear-cache-btn">🗑️ Tyhjennä välimuisti</a>
             </div>
             
             <div class="period-selector">
