@@ -1357,6 +1357,17 @@ function createExtraLegend() {
             historyChart.update();
             item.classList.toggle('active', !meta.hidden);
             item.classList.toggle('inactive', meta.hidden);
+            
+            // Save hidden state to preferences
+            const datasetLabel = priceDataset.label;
+            if (meta.hidden) {
+                if (!hiddenDatasets.includes(datasetLabel)) {
+                    hiddenDatasets.push(datasetLabel);
+                }
+            } else {
+                hiddenDatasets = hiddenDatasets.filter(l => l !== datasetLabel);
+            }
+            savePreferences();
         });
         
         container.appendChild(item);
@@ -1382,15 +1393,38 @@ function createExtraLegend() {
             historyChart.update();
             item.classList.toggle('active', !meta.hidden);
             item.classList.toggle('inactive', meta.hidden);
+            
+            // Save hidden state to preferences
+            const datasetLabel = st1Dataset.label;
+            if (meta.hidden) {
+                if (!hiddenDatasets.includes(datasetLabel)) {
+                    hiddenDatasets.push(datasetLabel);
+                }
+            } else {
+                hiddenDatasets = hiddenDatasets.filter(l => l !== datasetLabel);
+            }
+            savePreferences();
         });
         
         container.appendChild(item);
     }
     
     // Optimoinnit (schedules annotations)
-    let schedulesVisible = true;
+    const schedulesLabel = 'Optimoinnit';
+    let schedulesVisible = !hiddenDatasets.includes(schedulesLabel);
+    
+    // Set initial annotation display state
+    if (historyChart.options.plugins.annotation) {
+        Object.keys(historyChart.options.plugins.annotation.annotations || {}).forEach(key => {
+            if (key.startsWith('schedule')) {
+                historyChart.options.plugins.annotation.annotations[key].display = schedulesVisible;
+            }
+        });
+    }
+    
     const schedItem = document.createElement('div');
-    schedItem.className = 'legend-item active';
+    schedItem.className = 'legend-item';
+    schedItem.classList.add(schedulesVisible ? 'active' : 'inactive');
     schedItem.style.backgroundColor = 'rgba(248, 113, 113, 0.8)';
     
     const schedLabel = document.createElement('span');
@@ -1410,6 +1444,16 @@ function createExtraLegend() {
         }
         schedItem.classList.toggle('active', schedulesVisible);
         schedItem.classList.toggle('inactive', !schedulesVisible);
+        
+        // Save hidden state to preferences
+        if (!schedulesVisible) {
+            if (!hiddenDatasets.includes(schedulesLabel)) {
+                hiddenDatasets.push(schedulesLabel);
+            }
+        } else {
+            hiddenDatasets = hiddenDatasets.filter(l => l !== schedulesLabel);
+        }
+        savePreferences();
     });
     
     container.appendChild(schedItem);
