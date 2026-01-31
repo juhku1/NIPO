@@ -1217,7 +1217,12 @@ function createCustomLegend(datasets) {
         
         const label = document.createElement('span');
         label.className = 'legend-label';
-        label.textContent = dataset.label;
+        // Rivitä pitkät tekstit
+        if (dataset.label === 'Pyyntikäyrä') {
+            label.innerHTML = 'Pyynti-<br>käyrä';
+        } else {
+            label.textContent = dataset.label;
+        }
         
         legendItem.appendChild(label);
         
@@ -1329,10 +1334,8 @@ async function initDashboard() {
 
 // Create extra legend for prices, st1, and schedules
 function createExtraLegend() {
-    const container = document.getElementById('extra-legend');
+    const container = document.getElementById('chart-legend');
     if (!container || !historyChart) return;
-    
-    container.innerHTML = '';
     
     // Hinta / Max
     const priceDataset = historyChart.data.datasets.find(d => d.label === 'Hinta / Max');
@@ -1392,7 +1395,7 @@ function createExtraLegend() {
     
     const schedLabel = document.createElement('span');
     schedLabel.className = 'legend-label';
-    schedLabel.textContent = 'Optimoinnit';
+    schedLabel.innerHTML = 'Opti-<br>moinnit';
     schedItem.appendChild(schedLabel);
     
     schedItem.addEventListener('click', () => {
