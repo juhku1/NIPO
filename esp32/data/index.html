@@ -231,6 +231,9 @@
                 <!-- Custom Legend -->
                 <div id="chart-legend" class="chart-legend"></div>
                 
+                <!-- Extra Legend for prices, st1, schedules -->
+                <div id="extra-legend" class="chart-legend"></div>
+                
                 <!-- Controls below chart -->
                 <div class="chart-controls-bottom">
                     <div class="time-range-buttons">
@@ -243,8 +246,6 @@
                         <input type="checkbox" id="hide-zeros" checked>
                         <span>Piilota nolla-arvot</span>
                     </label>
-                    <!-- Lisä-legendit värillisille dataseteille -->
-                    <div id="extra-legend"></div>
                     <button class="reset-zoom-btn" onclick="historyChart?.resetZoom()">🔍 Reset</button>
                 </div>
             </div>
