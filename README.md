@@ -1,4 +1,4 @@
-## WiFi Access Point (AP)
+## WiFi Access Point (AP) test use only!!!!
 
 ESP32 käynnistää aina oman WiFi Access Pointin (AP), jonka avulla laitteeseen voi yhdistää suoraan esimerkiksi ensiasetuksia tai vianmääritystä varten. AP on päällä riippumatta siitä, onko laite yhdistetty kotiverkkoon.
 
